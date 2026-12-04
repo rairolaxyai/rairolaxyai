@@ -1,0 +1,9 @@
+use_default_settings: true
+server:
+  # Replace with a long random value before deploying.
+  secret_key: "CHANGE_ME_TO_A_RANDOM_STRING"
+  limiter: false
+search:
+  formats:
+    - html
+    - json

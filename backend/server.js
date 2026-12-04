@@ -4,6 +4,10 @@ const cors = require("cors");
 const { Pool } = require("pg");
 require("dotenv").config();
 
+const researchRoutes = require("./routes/research");
+const searxngService = require("./services/searxng");
+const crawl4aiService = require("./services/crawl4ai");
+
 const app = express();
 const PORT = process.env.PORT || 10000;
 
@@ -699,6 +703,12 @@ app.get("/api/status", (req, res) => {
 });
 
 // ==================================================
+// SEARCH / CRAWL / RESEARCH AGENT
+// GET /api/search, POST /api/crawl, POST /api/agent/research
+// ==================================================
+app.use("/api", researchRoutes);
+
+// ==================================================
 // FRONTEND CAPABILITIES
 // ==================================================
 app.get("/api/capabilities", (req, res) => {
@@ -726,6 +736,18 @@ app.get("/api/capabilities", (req, res) => {
     database: {
       configured: Boolean(pool),
       ready: databaseReady
+    },
+    search: {
+      enabled: searxngService.isConfigured(),
+      endpoint: "/api/search"
+    },
+    crawl: {
+      enabled: crawl4aiService.isConfigured(),
+      endpoint: "/api/crawl"
+    },
+    researchAgent: {
+      enabled: Boolean(process.env.AGENT_URL),
+      endpoint: "/api/agent/research"
     },
     inception: {
       enabled: Boolean(INCEPTION_API_KEY),

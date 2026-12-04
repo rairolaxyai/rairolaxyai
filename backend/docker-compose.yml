@@ -1,0 +1,24 @@
+# Self-hosted search + crawl + agent stack for the Rairolaxy backend.
+# Run: docker compose up -d   (then point the Node backend at these URLs)
+services:
+  searxng:
+    image: searxng/searxng:latest
+    ports: ["8080:8080"]
+    volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
+    restart: unless-stopped
+
+  crawl4ai:
+    image: unclecode/crawl4ai:latest
+    ports: ["11235:11235"]
+    shm_size: "1gb"
+    restart: unless-stopped
+
+  agent:
+    build: ./agent
+    ports: ["8100:8100"]
+    environment:
+      SEARXNG_URL: http://searxng:8080
+      CRAWL4AI_URL: http://crawl4ai:11235
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    depends_on: [searxng, crawl4ai]
+    restart: unless-stopped
