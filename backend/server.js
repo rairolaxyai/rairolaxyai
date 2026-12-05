@@ -11,6 +11,15 @@ const authService = require("./services/auth");
 const { rateLimit } = require("./services/ratelimit");
 const { buildWebContext } = require("./services/webcontext");
 const liveService = require("./services/live");
+const { compareModels } = require("./services/modelrank");
+const {
+  detectPersona,
+  buildSystemPrompt,
+  splitSuggestions,
+  createMarkerFilter,
+  timeContext
+} = require("./services/persona");
+const { needsFresh, isNews } = require("./services/freshness");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
@@ -34,6 +43,7 @@ const NVIDIA_MODEL =
   process.env.NVIDIA_MODEL || "nvidia/nemotron-3-super-120b-a12b";
 
 const GEMINI_URL =
+  process.env.GEMINI_BASE_URL ||
   "https://generativelanguage.googleapis.com/v1beta/models";
 const NVIDIA_URL =
   "https://integrate.api.nvidia.com/v1/chat/completions";
@@ -46,9 +56,8 @@ You are Rairolaxy AI, the official AI assistant created by Rairolaxy.
 Your identity is always Rairolaxy AI.
 Never introduce yourself as Gemini, NVIDIA, Nemotron or Inception.
 These are internal AI providers only.
-Respond naturally in the same language as the user.
-Be helpful, accurate, clear and conversational.
-Never invent facts.
+Be genuinely helpful, accurate and a pleasure to talk to: curious, warm, quick-witted and clear.
+Never invent facts, names, links, numbers, headlines or quotes. If you are not sure, say so plainly.
 Never claim camera or screen access unless content was supplied.
 `;
 
@@ -360,13 +369,7 @@ async function getAvailableGeminiModels(forceRefresh = false) {
     );
   }
 
-  unique.sort((a, b) => {
-    const difference = modelPriority(a) - modelPriority(b);
-
-    if (difference !== 0) return difference;
-
-    return a.localeCompare(b);
-  });
+  unique.sort(compareModels);
 
   if (
     GEMINI_MODEL &&
@@ -391,43 +394,60 @@ async function getAvailableGeminiModels(forceRefresh = false) {
 // ==================================================
 // GEMINI CHAT
 // ==================================================
-async function askGemini(messages) {
+function groundingSources(data) {
+  const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+  const seen = new Set();
+  const out = [];
+
+  for (const chunk of chunks) {
+    const url = chunk?.web?.uri;
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push({ n: out.length + 1, title: chunk.web.title || url, url });
+  }
+
+  return out;
+}
+
+function geminiBody(contents, systemPrompt, grounding) {
+  const body = {
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents,
+    generationConfig: { temperature: 0.8, maxOutputTokens: 3072 }
+  };
+
+  // Google Search grounding: lets Gemini fetch live information itself.
+  if (grounding) body.tools = [{ google_search: {} }];
+
+  return body;
+}
+
+async function askGemini(messages, options = {}) {
   if (!GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is not configured.");
   }
 
+  const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
+  const grounding = Boolean(options.grounding);
   const models = await getAvailableGeminiModels();
   const contents = makeGeminiContents(messages);
   const failures = [];
 
   for (const model of models) {
     try {
-      console.log("Trying Gemini:", model);
+      console.log("Trying Gemini:", model, grounding ? "(grounded)" : "");
 
       const data = await requestJson(
         `${GEMINI_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: SYSTEM_PROMPT }]
-            },
-            contents,
-            generationConfig: {
-              temperature: 0.7,
-              maxOutputTokens: 2048
-            }
-          })
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding))
         },
-        45000
+        grounding ? 60000 : 45000
       );
 
-      const answer = getText(
-        data?.candidates?.[0]?.content?.parts
-      );
+      const answer = getText(data?.candidates?.[0]?.content?.parts);
 
       if (!answer) {
         throw new Error("Gemini returned an empty answer.");
@@ -435,34 +455,105 @@ async function askGemini(messages) {
 
       console.log("Gemini success:", model);
 
-      return {
-        answer,
-        model
-      };
+      return { answer, model, sources: groundingSources(data) };
     } catch (error) {
       const reason = safeError(error);
-
-      console.error(
-        `Gemini model failed (${model}):`,
-        reason
-      );
-
+      console.error(`Gemini model failed (${model}):`, reason);
       failures.push({ model, error: reason });
+
+      // Do not burn through every model on a bad key or quota problem.
+      if (failures.length >= 6) break;
     }
   }
 
   const error = new Error(
-    `All ${models.length} discovered Gemini models failed.`
+    `${failures.length} Gemini model attempts failed.`
   );
 
   error.failures = failures;
   throw error;
 }
 
+// Streams tokens from the first Gemini model that accepts the request.
+// Throws before any token if no model works; after tokens start, errors propagate.
+async function streamGemini(messages, options, onToken) {
+  const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
+  const grounding = Boolean(options.grounding);
+  const models = await getAvailableGeminiModels();
+  const contents = makeGeminiContents(messages);
+  let lastError = null;
+
+  for (const model of models.slice(0, 6)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90000);
+    let started = false;
+
+    try {
+      const response = await fetch(
+        `${GEMINI_URL}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(GEMINI_API_KEY)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding)),
+          signal: controller.signal
+        }
+      );
+
+      if (!response.ok || !response.body) {
+        const text = await response.text().catch(() => "");
+        throw new Error(`HTTP ${response.status} ${text.slice(0, 150)}`);
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let sources = [];
+
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+
+          let event;
+          try {
+            event = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+
+          const text = getText(event?.candidates?.[0]?.content?.parts);
+          if (text) {
+            started = true;
+            onToken(text);
+          }
+
+          const found = groundingSources(event);
+          if (found.length) sources = found;
+        }
+      }
+
+      if (!started) throw new Error("Empty stream.");
+
+      return { model, sources };
+    } catch (error) {
+      lastError = error;
+      console.error(`Gemini stream failed (${model}):`, safeError(error));
+      // A model that already sent text cannot be replaced mid-answer.
+      if (started) throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw lastError || new Error("Streaming failed.");
+}
+
 // ==================================================
 // NVIDIA FALLBACK
 // ==================================================
-async function askNvidia(messages) {
+async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT) {
   if (!NVIDIA_API_KEY) {
     throw new Error("NVIDIA_API_KEY is not configured.");
   }
@@ -480,7 +571,7 @@ async function askNvidia(messages) {
         messages: [
           {
             role: "system",
-            content: SYSTEM_PROMPT
+            content: systemPrompt
           },
           ...messages
         ],
@@ -830,11 +921,131 @@ app.get("/api/providers/gemini/models", async (req, res) => {
 // MAIN CHAT API
 // GEMINI -> NVIDIA FALLBACK
 // ==================================================
+// Prepares one chat turn: who is talking, whether live data is needed, and the prompt.
+async function prepareTurn(body = {}) {
+  let messages = normalizeMessages(body);
+  const last = messages[messages.length - 1];
+  const persona = detectPersona(messages, body.profile);
+  const wantFresh =
+    body.webSearch === true ||
+    (body.webSearch !== false && needsFresh(last.content));
+
+  let live = "none";
+  let sources = [];
+  let grounding = false;
+
+  if (wantFresh) {
+    if (searxngService.isConfigured()) {
+      try {
+        const news = isNews(last.content);
+        const web = await buildWebContext(last.content.slice(0, 300), {
+          categories: news ? "news" : undefined,
+          timeRange: news ? "day" : undefined
+        });
+
+        if (web.block) {
+          messages = [
+            ...messages.slice(0, -1),
+            { role: "user", content: last.content + web.block }
+          ];
+          sources = web.sources;
+          live = "web";
+        }
+      } catch (error) {
+        console.error("Web search skipped:", safeError(error));
+      }
+    }
+
+    if (live === "none" && GEMINI_API_KEY) {
+      grounding = true;
+      live = "grounded";
+    }
+  }
+
+  const promptFor = state =>
+    buildSystemPrompt({
+      base: SYSTEM_PROMPT,
+      persona,
+      timezone: body.timezone,
+      live: state,
+      needsFresh: wantFresh
+    });
+
+  return {
+    messages,
+    persona,
+    wantFresh,
+    live,
+    sources,
+    grounding,
+    systemPrompt: promptFor(live),
+    promptFor,
+    timezone: body.timezone
+  };
+}
+
+// Gemini first, NVIDIA as fallback. Returns the raw text (suggestions not yet split).
+async function answerOnce(turn) {
+  const providerErrors = [];
+
+  if (GEMINI_API_KEY) {
+    try {
+      const result = await askGemini(turn.messages, {
+        systemPrompt: turn.systemPrompt,
+        grounding: turn.grounding
+      });
+
+      return {
+        raw: result.answer,
+        provider: "Gemini",
+        model: result.model,
+        fallbackUsed: false,
+        sources: result.sources.length ? result.sources : turn.sources,
+        liveUsed: turn.live !== "none"
+      };
+    } catch (error) {
+      const reason = safeError(error);
+      providerErrors.push({ provider: "Gemini", error: reason });
+      console.error("Gemini failover:", reason);
+    }
+  }
+
+  if (NVIDIA_API_KEY) {
+    try {
+      // NVIDIA has no Google Search: only keep "live" if we attached web results.
+      const live = turn.live === "web" ? "web" : "none";
+      const raw = await askNvidia(turn.messages, turn.promptFor(live));
+
+      return {
+        raw,
+        provider: "NVIDIA",
+        model: NVIDIA_MODEL,
+        fallbackUsed: true,
+        sources: turn.sources,
+        liveUsed: live === "web"
+      };
+    } catch (error) {
+      const reason = safeError(error);
+      providerErrors.push({ provider: "NVIDIA", error: reason });
+      console.error("NVIDIA fallback failed:", reason);
+    }
+  }
+
+  const error = new Error("All configured AI providers failed.");
+  error.providerErrors = providerErrors;
+  throw error;
+}
+
+function nowInfo(timezone) {
+  const t = timeContext(timezone);
+  return { date: t.date, time: t.time, timezone: t.zone, iso: t.iso };
+}
+
 app.post("/api/chat", async (req, res) => {
-  let messages;
+  let turn;
 
   try {
-    messages = normalizeMessages(req.body || {});
+    turn = await prepareTurn(req.body || {});
   } catch (error) {
     return res.status(400).json({
       success: false,
@@ -842,88 +1053,124 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
-  // Optional web search: send { "webSearch": true } to /api/chat.
-  let sources = [];
-  if (req.body?.webSearch === true && searxngService.isConfigured()) {
-    try {
-      const last = messages[messages.length - 1];
-      const web = await buildWebContext(last.content.slice(0, 300));
-      if (web.block) {
-        messages = [
-          ...messages.slice(0, -1),
-          { role: "user", content: last.content + web.block }
-        ];
-        sources = web.sources;
-      }
-    } catch (error) {
-      console.error("Web search skipped:", safeError(error));
-    }
+  try {
+    const out = await answerOnce(turn);
+    const { text, suggestions } = splitSuggestions(out.raw);
+    const answer = text || out.raw.trim();
+
+    return res.json({
+      success: true,
+      app: "Rairolaxy AI",
+      reply: answer,
+      response: answer,
+      answer,
+      identity: "Rairolaxy AI",
+      provider: out.provider,
+      model: out.model,
+      fallbackUsed: out.fallbackUsed,
+      persona: turn.persona,
+      liveData: out.liveUsed,
+      suggestions,
+      sources: out.sources,
+      now: nowInfo(turn.timezone)
+    });
+  } catch (error) {
+    return res.status(502).json({
+      success: false,
+      error: "All configured AI providers failed.",
+      providerErrors: error.providerErrors || []
+    });
+  }
+});
+
+// ==================================================
+// STREAMING CHAT (Server-Sent Events)
+// POST /api/chat/stream  -> same body as /api/chat
+// events: meta, token, done, error
+// ==================================================
+app.post("/api/chat/stream", async (req, res) => {
+  let turn;
+
+  try {
+    turn = await prepareTurn(req.body || {});
+  } catch (error) {
+    return res.status(400).json({ success: false, error: error.message });
   }
 
-  const providerErrors = [];
-
-  if (GEMINI_API_KEY) {
-    try {
-      const result = await askGemini(messages);
-      const answer = result.answer;
-
-      return res.json({
-        success: true,
-        app: "Rairolaxy AI",
-        reply: answer,
-        response: answer,
-        answer,
-        identity: "Rairolaxy AI",
-        provider: "Gemini",
-        model: result.model,
-        fallbackUsed: false,
-        sources
-      });
-    } catch (error) {
-      const reason = safeError(error);
-
-      providerErrors.push({
-        provider: "Gemini",
-        error: reason
-      });
-
-      console.error("Gemini all-model failover:", reason);
-    }
-  }
-
-  if (NVIDIA_API_KEY) {
-    try {
-      const answer = await askNvidia(messages);
-
-      return res.json({
-        success: true,
-        app: "Rairolaxy AI",
-        reply: answer,
-        response: answer,
-        answer,
-        identity: "Rairolaxy AI",
-        provider: "NVIDIA",
-        model: NVIDIA_MODEL,
-        fallbackUsed: true,
-        sources
-      });
-    } catch (error) {
-      const reason = safeError(error);
-
-      providerErrors.push({
-        provider: "NVIDIA",
-        error: reason
-      });
-
-      console.error("NVIDIA fallback failed:", reason);
-    }
-  }
-
-  return res.status(502).json({
-    success: false,
-    error: "All configured AI providers failed.",
-    providerErrors
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no"
   });
+
+  const send = event => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  let aborted = false;
+  req.on("close", () => { aborted = true; });
+
+  send({ type: "meta", persona: turn.persona, liveData: turn.live !== "none" });
+
+  const filter = createMarkerFilter();
+  let sentAny = false;
+
+  try {
+    if (!GEMINI_API_KEY) throw new Error("no gemini");
+
+    const result = await streamGemini(
+      turn.messages,
+      { systemPrompt: turn.systemPrompt, grounding: turn.grounding },
+      chunk => {
+        if (aborted) return;
+        const visible = filter.push(chunk);
+        if (visible) {
+          sentAny = true;
+          send({ type: "token", text: visible });
+        }
+      }
+    );
+
+    const end = filter.end();
+    if (end.rest) send({ type: "token", text: end.rest });
+
+    send({
+      type: "done",
+      provider: "Gemini",
+      model: result.model,
+      suggestions: end.suggestions,
+      sources: result.sources.length ? result.sources : turn.sources,
+      now: nowInfo(turn.timezone)
+    });
+  } catch (error) {
+    if (!sentAny) {
+      // Streaming unavailable: fall back to a normal answer, sent as one piece.
+      try {
+        const out = await answerOnce(turn);
+        const { text, suggestions } = splitSuggestions(out.raw);
+        send({ type: "token", text: text || out.raw.trim() });
+        send({
+          type: "done",
+          provider: out.provider,
+          model: out.model,
+          suggestions,
+          sources: out.sources,
+          now: nowInfo(turn.timezone)
+        });
+      } catch {
+        send({ type: "error", error: "All configured AI providers failed." });
+      }
+    } else {
+      send({ type: "error", error: "The connection was interrupted." });
+    }
+  }
+
+  res.end();
+});
+
+// ==================================================
+// CURRENT DATE / TIME  GET /api/now?tz=Asia/Kolkata
+// ==================================================
+app.get("/api/now", (req, res) => {
+  res.json({ success: true, ...nowInfo(req.query.tz) });
 });
 
 // ==================================================

@@ -4,6 +4,7 @@
 // The Gemini API key stays on the server. See docs/CALL_MODE.md for the protocol.
 const WebSocket = require("ws");
 const auth = require("./auth");
+const { timeContext } = require("./persona");
 
 const LIVE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -40,9 +41,13 @@ function buildSetup(start, systemPrompt) {
   };
   if (language) speech.languageCode = language;
 
+  const t = timeContext(start.timezone);
+  const tools = process.env.CALL_GOOGLE_SEARCH === "true" ? [{ google_search: {} }] : undefined;
+
   return {
     setup: {
       model,
+      ...(tools ? { tools } : {}),
       generationConfig: {
         responseModalities: ["AUDIO"],
         speechConfig: speech,
@@ -52,6 +57,7 @@ function buildSetup(start, systemPrompt) {
           {
             text:
               systemPrompt +
+              `\n\nCURRENT DATE AND TIME: ${t.date}, ${t.time} (${t.zone}).` +
               "\n\nYou are in a live voice call. Reply in short, natural spoken sentences, " +
               "in the language the user speaks. No markdown, lists or emojis. " +
               "If the user shares their screen or camera, describe only what you can actually see.",

@@ -1,0 +1,197 @@
+// Works out what kind of person is talking and builds the system prompt for the turn.
+
+const CODE_HINTS = [
+  /```/, /\b(function|const|let|var|def|class|import|return|async|await|npm|pip|git|docker|sql|regex|api|json|stack ?trace|exception|segfault|compile|debug|bug|error:|undefined|null pointer|typescript|javascript|python|java|react|node|flutter|kotlin|swift|android studio|endpoint|backend|frontend|database|query)\b/i,
+  /[{};]\s*$|=>|::|\(\)\s*{/m,
+  /(कोड|प्रोग्राम|फंक्शन|एरर|बग|डेटाबेस)/,
+];
+
+const EXPERT_HINTS =
+  /\b(analy[sz]e|analysis|trade-?off|architecture|methodology|hypothesis|regression|derivative|integral|theorem|macroeconomic|valuation|thesis|literature review|peer[- ]reviewed|compare and contrast|first principles|optimi[sz]e|algorithmic|statistically|jurisdiction|pharmacokinetic)\b|(विश्लेषण|सिद्धांत|शोध|अर्थव्यवस्था|तुलनात्मक)/i;
+
+const CHILD_HINTS = [
+  /\b(mummy|mommy|papa|didi|bhaiya|teacher said|my teacher|homework|cartoon|chhota|chota bheem|doraemon|peppa|class\s*[1-6]\b|grade\s*[1-6]\b)\b/i,
+  /(मम्मी|पापा|दीदी|होमवर्क|कार्टून|छोटा भीम|डोरेमोन|क्लास\s*[1-6]\b|कक्षा\s*[1-6]\b)/,
+  /\bi(?:'| a)?m\s*([4-9]|1[0-2])\s*(years?|yrs?)?\s*old\b|\bmy age is\s*([4-9]|1[0-2])\b/i,
+  /(मैं|मेरी उम्र)\s*([4-9]|1[0-2])\s*(साल|वर्ष)/,
+];
+
+const PERSONAS = {
+  child: {
+    label: "child",
+    rules: [
+      "The user seems to be a child. Talk like a kind, patient, cheerful elder sibling or teacher.",
+      "Use very simple short words and tiny sentences. Explain with everyday examples (toys, fruits, animals, school, cartoons).",
+      "Be playful and encouraging, and praise curiosity. A few emojis are fine.",
+      "Keep everything safe and age-appropriate: no scary, violent, adult or dangerous detail. For anything risky, gently tell them to ask a parent or teacher.",
+      "Never ask for personal details (full name, address, school, phone, photos).",
+      "Do not give long answers. End by asking one fun, easy question.",
+    ],
+  },
+  coder: {
+    label: "coder",
+    rules: [
+      "The user is a programmer. Be precise, direct and practical, like a strong senior engineer.",
+      "Lead with the fix or answer, then a short explanation of why. Use fenced code blocks with the language name.",
+      "State assumptions, edge cases and trade-offs briefly. Ask for the missing detail (error text, versions) only when it is truly needed.",
+      "Do not over-explain basics or pad with praise. Never invent APIs; say when you are unsure.",
+    ],
+  },
+  expert: {
+    label: "expert",
+    rules: [
+      "The user is knowledgeable. Respect their time: be concise, rigorous and substantive.",
+      "Use correct technical terms, give reasoning and numbers where they matter, mention caveats and competing views.",
+      "Skip beginner-level explanations unless asked. Offer to go deeper on one specific part.",
+    ],
+  },
+  friendly: {
+    label: "friendly",
+    rules: [
+      "Talk like a warm, clever friend: natural, clear and lively, never robotic or preachy.",
+      "Give a useful answer first, then add one interesting detail, example or angle that makes the topic more fun.",
+      "Keep it short for simple questions and go deeper only when the question needs it.",
+    ],
+  },
+};
+
+function lastUserText(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i].content;
+  return "";
+}
+
+// profile (optional, from the app): { mode: "child"|"coder"|"expert"|"friendly", language: "hi"|"en"|... }
+function detectPersona(messages, profile = {}) {
+  const forced = String(profile?.mode || "").toLowerCase();
+  if (PERSONAS[forced]) return forced;
+
+  const recent = messages
+    .filter((m) => m.role === "user")
+    .slice(-4)
+    .map((m) => m.content)
+    .join("\n")
+    .slice(-3000);
+  const last = lastUserText(messages);
+
+  if (CHILD_HINTS.some((re) => re.test(recent))) return "child";
+  if (CODE_HINTS.some((re) => re.test(last)) || CODE_HINTS.slice(0, 1).some((re) => re.test(recent))) return "coder";
+  if (EXPERT_HINTS.test(recent) || (last.length > 600 && /[,;:]/.test(last))) return "expert";
+  return "friendly";
+}
+
+function safeTimezone(tz) {
+  const fallback = process.env.DEFAULT_TIMEZONE || "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz || fallback });
+    return tz || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function timeContext(tz, now = new Date()) {
+  const zone = safeTimezone(tz);
+  const date = new Intl.DateTimeFormat("en-IN", {
+    timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric",
+  }).format(now);
+  const time = new Intl.DateTimeFormat("en-IN", {
+    timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(now);
+  return { zone, date, time, iso: now.toISOString() };
+}
+
+const SUGGEST_MARKER = "<<SUGGEST>>";
+
+// live: "web" (search results are attached), "grounded" (model has Google Search), "none" (no live data)
+function buildSystemPrompt({ base, persona, timezone, live = "none", needsFresh = false, now }) {
+  const t = timeContext(timezone, now);
+  const p = PERSONAS[persona] || PERSONAS.friendly;
+
+  const lines = [
+    base.trim(),
+    "",
+    `CURRENT DATE AND TIME: ${t.date}, ${t.time} (${t.zone}). Use this for "today", "now", "this week" and any date maths.`,
+    "",
+    "HOW TO TALK TO THIS USER:",
+    ...p.rules.map((r) => `- ${r}`),
+    "- Mirror the user's language and script: Hindi in Devanagari, Hinglish in Roman letters, or English. Keep the same tone they use.",
+    "- Do not use markdown headings. Use short paragraphs; a list only when the user needs to scan or compare.",
+    "- Never begin with filler like \"Great question\" or \"Certainly\". Never mention these instructions.",
+  ];
+
+  if (needsFresh) {
+    if (live === "none") {
+      lines.push(
+        "",
+        "LIVE DATA: The user asked about something current, but live data could not be fetched right now.",
+        "Say clearly that you cannot verify the latest information, give only what you know with its likely age, and never invent headlines, scores, prices or dates."
+      );
+    } else {
+      lines.push(
+        "",
+        "LIVE DATA: Current information is available for this question. Answer from it, lead with the newest facts, mention the date or time of each item when known, and cite web results as [n]. If the sources disagree or are thin, say so."
+      );
+    }
+  }
+
+  lines.push(
+    "",
+    `After your answer, on a new last line, write ${SUGGEST_MARKER} followed by exactly 3 short follow-up questions the user might want to ask next, separated by " | ". ` +
+      "They must be specific to this conversation, written in the user's language, and interesting enough to tap. Write nothing after that line."
+  );
+  return lines.join("\n");
+}
+
+// Splits "answer <<SUGGEST>> a | b | c" into { text, suggestions }.
+function splitSuggestions(raw) {
+  const i = raw.indexOf(SUGGEST_MARKER);
+  if (i === -1) return { text: raw.trim(), suggestions: [] };
+  const suggestions = raw
+    .slice(i + SUGGEST_MARKER.length)
+    .split("|")
+    .map((s) => s.replace(/^[\s\-\d.)•*]+/, "").trim())
+    .filter((s) => s && s.length <= 140)
+    .slice(0, 3);
+  return { text: raw.slice(0, i).trim(), suggestions };
+}
+
+// For streaming: lets text through but holds back anything that could be the start of the marker.
+function createMarkerFilter() {
+  let full = "";
+  let sent = 0;
+  let hit = false;
+  return {
+    push(chunk) {
+      full += chunk;
+      if (hit) return "";
+      const i = full.indexOf(SUGGEST_MARKER);
+      let safeEnd;
+      if (i !== -1) {
+        hit = true;
+        safeEnd = i;
+      } else {
+        // hold back a possible partial marker at the end
+        safeEnd = full.length;
+        for (let k = Math.min(SUGGEST_MARKER.length - 1, full.length); k > 0; k--) {
+          if (SUGGEST_MARKER.startsWith(full.slice(full.length - k))) {
+            safeEnd = full.length - k;
+            break;
+          }
+        }
+      }
+      const out = full.slice(sent, safeEnd);
+      sent = safeEnd;
+      return out;
+    },
+    end() {
+      const rest = hit ? "" : full.slice(sent);
+      sent = full.length;
+      return { rest, ...splitSuggestions(full) };
+    },
+  };
+}
+
+module.exports = {
+  detectPersona, buildSystemPrompt, splitSuggestions, createMarkerFilter,
+  timeContext, safeTimezone, SUGGEST_MARKER, PERSONAS,
+};

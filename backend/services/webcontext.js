@@ -3,8 +3,12 @@ const crawl4ai = require("./crawl4ai");
 
 // Searches the web (and reads the top pages when Crawl4AI is available) and
 // returns a prompt block plus the list of sources used.
-async function buildWebContext(query, { pages = 2, results = 5 } = {}) {
-  const found = await searxng.search(query, { limit: results });
+async function buildWebContext(query, { pages = 2, results = 5, categories, timeRange } = {}) {
+  let found = await searxng.search(query, { limit: results, categories, timeRange });
+  // A strict filter (e.g. "news, last day") can come back empty: retry once without it.
+  if (!found.results.length && (categories || timeRange)) {
+    found = await searxng.search(query, { limit: results });
+  }
   const hits = found.results.filter((r) => r.url);
   if (!hits.length) return { block: "", sources: [] };
 
