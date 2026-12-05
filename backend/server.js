@@ -10,6 +10,7 @@ const { createAuthRouter } = require("./routes/auth");
 const authService = require("./services/auth");
 const { rateLimit } = require("./services/ratelimit");
 const { buildWebContext } = require("./services/webcontext");
+const liveService = require("./services/live");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
@@ -769,6 +770,14 @@ app.get("/api/capabilities", (req, res) => {
       ttsEndpoint: "/api/voice/tts",
       sttEndpoint: "/api/voice/stt"
     },
+    callMode: {
+      enabled: liveService.isConfigured(),
+      websocket: "/ws/call",
+      input: { audio: "pcm16 16kHz mono", video: "jpeg frames (camera or screen)" },
+      output: { audio: "pcm16 24kHz mono" },
+      captions: true,
+      interruption: true
+    },
     webSearchInChat: searxngService.isConfigured(),
     search: {
       enabled: searxngService.isConfigured(),
@@ -1294,7 +1303,7 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
 async function startServer() {
   await initializeDatabase();
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(
       `Rairolaxy AI backend running on port ${PORT}`
     );
@@ -1302,7 +1311,10 @@ async function startServer() {
     console.log("Fallback AI: NVIDIA");
     console.log("Vision API: /api/vision");
     console.log("Inception API: enabled when configured");
+    console.log("Call mode: ws://<host>/ws/call");
   });
+
+  liveService.attachLiveServer(httpServer, { systemPrompt: SYSTEM_PROMPT });
 }
 
 startServer().catch(error => {
