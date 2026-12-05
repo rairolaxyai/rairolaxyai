@@ -5,14 +5,21 @@ const { Pool } = require("pg");
 require("dotenv").config();
 
 const researchRoutes = require("./routes/research");
+const voiceRoutes = require("./routes/voice");
+const { createAuthRouter } = require("./routes/auth");
+const authService = require("./services/auth");
+const { rateLimit } = require("./services/ratelimit");
+const { buildWebContext } = require("./services/webcontext");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 
+app.set("trust proxy", 1);
 app.use(cors());
 app.use(express.json({ limit: "12mb" }));
+app.use(authService.attachUser);
 
 // ==================================================
 // CONFIGURATION
@@ -706,6 +713,19 @@ app.get("/api/status", (req, res) => {
 // SEARCH / CRAWL / RESEARCH AGENT
 // GET /api/search, POST /api/crawl, POST /api/agent/research
 // ==================================================
+app.use("/api/auth", createAuthRouter(() => pool));
+app.use(
+  ["/api/search", "/api/crawl", "/api/agent"],
+  authService.requireAuthIfEnabled,
+  rateLimit({ windowMs: 60000, max: 20 })
+);
+app.use(
+  "/api/voice",
+  authService.requireAuthIfEnabled,
+  rateLimit({ windowMs: 60000, max: 20 }),
+  voiceRoutes
+);
+app.use("/api/conversations", authService.requireAuthIfEnabled);
 app.use("/api", researchRoutes);
 
 // ==================================================
@@ -737,6 +757,19 @@ app.get("/api/capabilities", (req, res) => {
       configured: Boolean(pool),
       ready: databaseReady
     },
+    auth: {
+      enabled: authService.isConfigured() && Boolean(pool),
+      required: process.env.REQUIRE_AUTH === "true",
+      signupEndpoint: "/api/auth/signup",
+      loginEndpoint: "/api/auth/login",
+      meEndpoint: "/api/auth/me"
+    },
+    voice: {
+      enabled: voiceRoutes.isConfigured(),
+      ttsEndpoint: "/api/voice/tts",
+      sttEndpoint: "/api/voice/stt"
+    },
+    webSearchInChat: searxngService.isConfigured(),
     search: {
       enabled: searxngService.isConfigured(),
       endpoint: "/api/search"
@@ -800,6 +833,24 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
+  // Optional web search: send { "webSearch": true } to /api/chat.
+  let sources = [];
+  if (req.body?.webSearch === true && searxngService.isConfigured()) {
+    try {
+      const last = messages[messages.length - 1];
+      const web = await buildWebContext(last.content.slice(0, 300));
+      if (web.block) {
+        messages = [
+          ...messages.slice(0, -1),
+          { role: "user", content: last.content + web.block }
+        ];
+        sources = web.sources;
+      }
+    } catch (error) {
+      console.error("Web search skipped:", safeError(error));
+    }
+  }
+
   const providerErrors = [];
 
   if (GEMINI_API_KEY) {
@@ -816,7 +867,8 @@ app.post("/api/chat", async (req, res) => {
         identity: "Rairolaxy AI",
         provider: "Gemini",
         model: result.model,
-        fallbackUsed: false
+        fallbackUsed: false,
+        sources
       });
     } catch (error) {
       const reason = safeError(error);
@@ -843,7 +895,8 @@ app.post("/api/chat", async (req, res) => {
         identity: "Rairolaxy AI",
         provider: "NVIDIA",
         model: NVIDIA_MODEL,
-        fallbackUsed: true
+        fallbackUsed: true,
+        sources
       });
     } catch (error) {
       const reason = safeError(error);
@@ -1032,7 +1085,7 @@ app.post("/api/conversations", async (req, res) => {
     });
   }
 
-  const userId = String(req.body?.userId || "").trim();
+  const userId = authService.resolveUserId(req, req.body?.userId);
   const title = String(
     req.body?.title || "New Chat"
   ).slice(0, 200);
@@ -1076,7 +1129,7 @@ app.get("/api/conversations", async (req, res) => {
     });
   }
 
-  const userId = String(req.query.userId || "").trim();
+  const userId = authService.resolveUserId(req, req.query.userId);
 
   if (!userId) {
     return res.status(400).json({
@@ -1119,7 +1172,7 @@ app.post("/api/conversations/:id/messages", async (req, res) => {
   }
 
   const conversationId = req.params.id;
-  const userId = String(req.body?.userId || "").trim();
+  const userId = authService.resolveUserId(req, req.body?.userId);
   const role = req.body?.role;
   const content = String(req.body?.content || "").trim();
   const provider = req.body?.provider || null;
@@ -1191,7 +1244,7 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
     });
   }
 
-  const userId = String(req.query.userId || "").trim();
+  const userId = authService.resolveUserId(req, req.query.userId);
 
   if (!userId) {
     return res.status(400).json({
