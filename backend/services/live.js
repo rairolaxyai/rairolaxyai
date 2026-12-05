@@ -2,6 +2,13 @@
 //
 // App  <--ws-->  this server  <--ws-->  Gemini Live (BidiGenerateContent)
 // The Gemini API key stays on the server. See docs/CALL_MODE.md for the protocol.
+//
+// What makes calls robust:
+//  - model fallback chain (first model that accepts the setup wins)
+//  - context-window compression, so screen/camera calls are not cut at 2 minutes
+//  - session resumption: when Google closes the connection (~10 min) we reconnect
+//    with the saved handle and the app never notices
+//  - Google Search tool for live facts, full-phone-screen aware prompt
 const WebSocket = require("ws");
 const auth = require("./auth");
 const { timeContext } = require("./persona");
@@ -9,19 +16,28 @@ const { timeContext } = require("./persona");
 const LIVE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
-const MAX_SESSION_MS = Number(process.env.CALL_MAX_MINUTES || 10) * 60 * 1000;
+const MAX_SESSION_MS = Number(process.env.CALL_MAX_MINUTES || 30) * 60 * 1000;
 const MAX_PER_USER = Number(process.env.CALL_MAX_PER_USER || 1);
-const MAX_MSG_BYTES = 2 * 1024 * 1024; // one video frame / audio chunk
+const MAX_MSG_BYTES = 3 * 1024 * 1024; // one video frame / audio chunk
 const MAX_FRAMES_PER_SEC = 2;
+const MAX_RECONNECTS = 6;
 
 const active = new Map(); // key -> count
 
 function config() {
+  const first = process.env.GEMINI_LIVE_MODEL || "models/gemini-3.8-live";
+  const extra = (process.env.GEMINI_LIVE_FALLBACK_MODELS ||
+    "models/gemini-3.1-flash-live-preview,models/gemini-2.5-flash-native-audio-preview-12-2025")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const norm = (m) => (m.startsWith("models/") ? m : `models/${m}`);
   return {
     url: process.env.GEMINI_LIVE_URL || LIVE_URL,
-    model: process.env.GEMINI_LIVE_MODEL || "models/gemini-live-2.5-flash-preview",
+    models: [...new Set([first, ...extra].map(norm))],
     voice: process.env.GEMINI_LIVE_VOICE || "Puck",
     apiKey: process.env.GEMINI_API_KEY || "",
+    search: process.env.CALL_GOOGLE_SEARCH !== "false",
   };
 }
 
@@ -33,42 +49,56 @@ function send(ws, obj) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
-function buildSetup(start, systemPrompt) {
-  const { model, voice } = config();
+const CALL_RULES =
+  "You are in a live voice call, like a friend on the phone.\n" +
+  "- Speak in short, natural sentences, in the language the user speaks. No markdown, lists, emojis or reading out symbols.\n" +
+  "- Answer first, then stop. Let the user talk. Ask at most one short question at a time.\n" +
+  "- If the user interrupts, drop what you were saying and answer the new thing.\n" +
+  "- You can search the web: do it for news, scores, prices, weather, 'today' or 'latest' questions and anything you are unsure about, " +
+  "and say the facts plainly, mentioning how fresh they are.\n" +
+  "- SCREEN SHARING: when screen frames arrive they show the user's WHOLE phone screen, not one particular app. " +
+  "The user can switch between any apps, the home screen or settings at any time. Always trust the newest frame, " +
+  "name the app you recognise from its interface, read on-screen text, and guide step by step (what to tap and where). " +
+  "Never claim to see the screen unless frames are arriving; never touch or control anything yourself.\n" +
+  "- CAMERA: camera frames show the user's surroundings; describe only what is actually visible.\n" +
+  "- Never read out passwords, OTPs, card numbers or other private details you can see; tell the user to cover them.";
+
+function buildSetup(start, systemPrompt, model, { handle, tools = true } = {}) {
+  const cfg = config();
   const language = typeof start.language === "string" ? start.language.slice(0, 12) : "";
   const speech = {
-    voiceConfig: { prebuiltVoiceConfig: { voiceName: String(start.voice || voice).slice(0, 40) } },
+    voiceConfig: { prebuiltVoiceConfig: { voiceName: String(start.voice || cfg.voice).slice(0, 40) } },
   };
   if (language) speech.languageCode = language;
 
   const t = timeContext(start.timezone);
-  const tools = process.env.CALL_GOOGLE_SEARCH === "true" ? [{ google_search: {} }] : undefined;
 
-  return {
-    setup: {
-      model,
-      ...(tools ? { tools } : {}),
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: speech,
-      },
-      systemInstruction: {
-        parts: [
-          {
-            text:
-              systemPrompt +
-              `\n\nCURRENT DATE AND TIME: ${t.date}, ${t.time} (${t.zone}).` +
-              "\n\nYou are in a live voice call. Reply in short, natural spoken sentences, " +
-              "in the language the user speaks. No markdown, lists or emojis. " +
-              "If the user shares their screen or camera, describe only what you can actually see.",
-          },
-        ],
-      },
-      // Live captions for both sides, like the call UI in the reference video.
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
+  const setup = {
+    model,
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: speech,
     },
+    systemInstruction: {
+      parts: [
+        {
+          text:
+            systemPrompt +
+            `\n\nCURRENT DATE AND TIME: ${t.date}, ${t.time} (${t.zone}).\n\n` +
+            CALL_RULES,
+        },
+      ],
+    },
+    // Live captions for both sides, like the call UI in the reference video.
+    inputAudioTranscription: {},
+    outputAudioTranscription: {},
+    // No hard session cut-off: old turns are summarised away as the call grows.
+    contextWindowCompression: { slidingWindow: {} },
+    // Lets us reconnect to the same conversation when Google closes the socket.
+    sessionResumption: handle ? { handle } : {},
   };
+  if (tools && cfg.search) setup.tools = [{ google_search: {} }];
+  return { setup };
 }
 
 function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." } = {}) {
@@ -100,9 +130,21 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
     active.set(key, (active.get(key) || 0) + 1);
 
     let upstream = null;
+    let startMsg = null;
     let ready = false;
     let closed = false;
     let lastFrame = 0;
+    let handle = null; // session resumption handle
+    let reconnects = 0;
+    let wasReady = false; // has this call ever been live?
+
+    // attempts: every model with tools, then the first model without tools.
+    const attempts = [
+      ...cfg.models.map((m) => ({ model: m, tools: true })),
+      { model: cfg.models[0], tools: false },
+    ];
+    let attempt = 0;
+
     const timer = setTimeout(() => {
       send(client, { type: "error", error: "Call time limit reached." });
       end();
@@ -117,17 +159,30 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
       try { client.close(); } catch {}
     }
 
-    function openUpstream(start) {
-      upstream = new WebSocket(`${cfg.url}?key=${encodeURIComponent(cfg.apiKey)}`);
-      upstream.on("open", () => upstream.send(JSON.stringify(buildSetup(start, systemPrompt))));
+    function connect() {
+      ready = false;
+      const a = attempts[Math.min(attempt, attempts.length - 1)];
+      const ws = new WebSocket(`${cfg.url}?key=${encodeURIComponent(cfg.apiKey)}`);
+      upstream = ws;
 
-      upstream.on("message", (raw) => {
+      ws.on("open", () =>
+        ws.send(JSON.stringify(buildSetup(startMsg, systemPrompt, a.model, { handle, tools: a.tools })))
+      );
+
+      ws.on("message", (raw) => {
+        if (ws !== upstream) return;
         let msg;
         try { msg = JSON.parse(raw.toString()); } catch { return; }
 
         if (msg.setupComplete) {
           ready = true;
-          return send(client, { type: "ready" });
+          if (!wasReady) send(client, { type: "ready", model: a.model });
+          else send(client, { type: "reconnected" });
+          wasReady = true;
+          return;
+        }
+        if (msg.sessionResumptionUpdate?.newHandle && msg.sessionResumptionUpdate.resumable !== false) {
+          handle = msg.sessionResumptionUpdate.newHandle;
         }
         const sc = msg.serverContent;
         if (sc) {
@@ -146,15 +201,25 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
           if (sc.interrupted) send(client, { type: "interrupted" });
           if (sc.turnComplete) send(client, { type: "turn_complete" });
         }
-        if (msg.goAway) send(client, { type: "error", error: "Call is ending soon." });
+        // goAway: Google will close soon; the close handler reconnects with the handle.
       });
 
-      upstream.on("error", (e) => {
-        console.error("Live upstream error:", e.message);
-        send(client, { type: "error", error: "Voice service connection failed." });
-        end();
-      });
-      upstream.on("close", () => {
+      ws.on("error", (e) => console.error("Live upstream error:", e.message));
+
+      ws.on("close", () => {
+        if (ws !== upstream || closed) return;
+
+        // Never became live in this attempt: try the next model / config.
+        if (!ready && !wasReady && attempt < attempts.length - 1) {
+          attempt += 1;
+          console.error(`Live setup failed, trying ${attempts[attempt].model}`);
+          return connect();
+        }
+        // Dropped mid-call: resume the same conversation.
+        if (wasReady && handle && reconnects < MAX_RECONNECTS) {
+          reconnects += 1;
+          return connect();
+        }
         send(client, { type: "closed" });
         end();
       });
@@ -165,7 +230,10 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
       try { m = JSON.parse(raw.toString()); } catch { return; }
 
       if (m.type === "start") {
-        if (!upstream) openUpstream(m);
+        if (!startMsg) {
+          startMsg = m;
+          connect();
+        }
         return;
       }
       if (m.type === "end") return end();
@@ -178,6 +246,7 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
         const now = Date.now();
         if (now - lastFrame < 1000 / MAX_FRAMES_PER_SEC) return; // drop extra frames
         lastFrame = now;
+        // source: "screen" (whole phone screen) or "camera"; both are plain JPEG frames.
         upstream.send(JSON.stringify({ realtimeInput: { video: { data: m.data, mimeType: "image/jpeg" } } }));
       } else if (m.type === "text" && typeof m.text === "string") {
         upstream.send(JSON.stringify({ realtimeInput: { text: m.text.slice(0, 4000) } }));
@@ -194,4 +263,4 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
   return wss;
 }
 
-module.exports = { attachLiveServer, isConfigured, buildSetup };
+module.exports = { attachLiveServer, isConfigured, buildSetup, config };

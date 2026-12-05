@@ -7,6 +7,17 @@ const FRESH = [
 ];
 const NEWS = /\b(news|headlines?|breaking|khabar|samachar)\b|(खबर|ख़बर|समाचार|न्यूज़|न्यूज)/i;
 
+// The user explicitly asks to look something up online.
+const SEARCH_ASK = [
+  /\b(search|google|look ?up|find online|check online|on the (web|internet)|web ?search|browse)\b/i,
+  /\b(search|serch|khoj|dhundh|dhoondh|dhundo|google)\s*(kar|karo|karna|karke|kr|krna)\b|\b(web|internet|net)\s*(pe|par|per|se|mein|me)\b/i,
+  /(सर्च|खोज|ढूंढ|ढूँढ|गूगल|इंटरनेट|वेब)/,
+];
+
+function wantsSearch(text) {
+  return SEARCH_ASK.some((re) => re.test(String(text || "").slice(0, 600)));
+}
+
 function needsFresh(text) {
   const t = String(text || "").slice(0, 600);
   return FRESH.some((re) => re.test(t));
@@ -15,4 +26,4 @@ function isNews(text) {
   return NEWS.test(String(text || "").slice(0, 600));
 }
 
-module.exports = { needsFresh, isNews };
+module.exports = { needsFresh, isNews, wantsSearch };

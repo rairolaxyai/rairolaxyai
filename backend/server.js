@@ -19,7 +19,7 @@ const {
   createMarkerFilter,
   timeContext
 } = require("./services/persona");
-const { needsFresh, isNews } = require("./services/freshness");
+const { needsFresh, isNews, wantsSearch } = require("./services/freshness");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
@@ -66,6 +66,8 @@ You are Rairolaxy AI.
 Analyze only the supplied image.
 Describe only what is actually visible.
 Do not claim continuous live video access.
+If the image is a phone screen, it can show ANY app or the home screen, not one particular app:
+name the app or screen you can recognise from its interface, read the on-screen text, and help with what is shown.
 Answer in the user's language.
 `;
 
@@ -928,7 +930,8 @@ async function prepareTurn(body = {}) {
   const persona = detectPersona(messages, body.profile);
   const wantFresh =
     body.webSearch === true ||
-    (body.webSearch !== false && needsFresh(last.content));
+    (body.webSearch !== false &&
+      (needsFresh(last.content) || wantsSearch(last.content)));
 
   let live = "none";
   let sources = [];
@@ -960,6 +963,18 @@ async function prepareTurn(body = {}) {
       grounding = true;
       live = "grounded";
     }
+  }
+
+  // Default: Gemini may search the web by itself whenever it decides it needs to
+  // (CHAT_GROUNDING=always|off, default always). The app can disable it per request.
+  if (
+    live === "none" &&
+    GEMINI_API_KEY &&
+    body.webSearch !== false &&
+    (process.env.CHAT_GROUNDING || "always") === "always"
+  ) {
+    grounding = true;
+    live = "available";
   }
 
   const promptFor = state =>
@@ -1001,7 +1016,10 @@ async function answerOnce(turn) {
         model: result.model,
         fallbackUsed: false,
         sources: result.sources.length ? result.sources : turn.sources,
-        liveUsed: turn.live !== "none"
+        liveUsed:
+          turn.live === "web" ||
+          turn.live === "grounded" ||
+          result.sources.length > 0
       };
     } catch (error) {
       const reason = safeError(error);
@@ -1108,7 +1126,7 @@ app.post("/api/chat/stream", async (req, res) => {
   let aborted = false;
   req.on("close", () => { aborted = true; });
 
-  send({ type: "meta", persona: turn.persona, liveData: turn.live !== "none" });
+  send({ type: "meta", persona: turn.persona, liveData: turn.live === "web" || turn.live === "grounded" });
 
   const filter = createMarkerFilter();
   let sentAny = false;

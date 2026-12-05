@@ -3,8 +3,15 @@
 Backend: `services/live.js`, WebSocket at `/ws/call`. It bridges the app to the
 Gemini Live API, so the Gemini key never reaches the app.
 
-Needs: `GEMINI_API_KEY`, and `GEMINI_LIVE_MODEL` set to a Live-capable model
-available to your key (check Google AI Studio; model names change).
+Needs: `GEMINI_API_KEY`. The server tries `GEMINI_LIVE_MODEL`, then each model in
+`GEMINI_LIVE_FALLBACK_MODELS`, then the first model without web search, and uses the
+first one that accepts the call (the `ready` message says which). Model names change:
+check Google AI Studio and update the env values.
+
+Built in: context-window compression (screen/camera calls are not cut after 2 minutes),
+session resumption (the server silently reconnects when Google closes the socket and
+sends `{"type":"reconnected"}`), live captions, interruption, Google Search for live
+facts, current date/time, and a "whole phone screen, any app" screen-sharing prompt.
 
 ## Connect
 
@@ -14,9 +21,9 @@ available to your key (check Google AI Studio; model names change).
 
 | message | meaning |
 |---|---|
-| `{"type":"start","language":"hi-IN","voice":"Puck"}` | send first; opens the call |
+| `{"type":"start","language":"hi-IN","voice":"Puck","timezone":"Asia/Kolkata"}` | send first; opens the call |
 | `{"type":"audio","data":"<base64 PCM16 16kHz mono>"}` | mic chunks (~20-100 ms each), stream continuously |
-| `{"type":"video","data":"<base64 JPEG>"}` | camera or screen frame, max ~2 per second (extra are dropped) |
+| `{"type":"video","data":"<base64 JPEG>","source":"screen"}` | whole-screen or camera frame (`"camera"`), max ~2 per second (extra are dropped). Use ~1024 px wide, quality ~70 so small text stays readable |
 | `{"type":"text","text":"..."}` | typed message during the call |
 | `{"type":"audio_end"}` | mic muted |
 | `{"type":"end"}` | hang up |
@@ -30,12 +37,13 @@ available to your key (check Google AI Studio; model names change).
 | `{"type":"caption","role":"user"\|"ai","text":"..."}` | append to live captions |
 | `{"type":"interrupted"}` | user talked over the AI: **stop and clear playback now** |
 | `{"type":"turn_complete"}` | AI finished its reply |
+| `{"type":"reconnected"}` | connection was renewed; keep going (no action) |
 | `{"type":"error","error":"..."}` / `{"type":"closed"}` | show message, end call |
 
 ## Limits
 
-One call per user (`CALL_MAX_PER_USER`), `CALL_MAX_MINUTES` per call (default 10),
-2 MB per message.
+One call per user (`CALL_MAX_PER_USER`), `CALL_MAX_MINUTES` per call (default 30),
+3 MB per message.
 
 ## App-side work (not in this repo)
 
@@ -43,3 +51,16 @@ Mic capture at 16 kHz PCM16, streaming playback of 24 kHz PCM16 with the ability
 to flush on `interrupted`, echo cancellation (use the platform voice-communication
 audio mode), screen capture (MediaProjection on Android) and camera frames as JPEG
 (~1 fps, ~768 px wide), mute/speaker/close buttons, and the captions view.
+
+## Seeing the whole screen (all apps) on Android
+
+Capture the **entire display**, not one app, and keep the call alive while the user
+switches apps:
+
+- Android 14+: start capture with
+  `projectionManager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())`.
+  This forces "entire screen" instead of letting the user pick a single app.
+- Run the call in a **foreground service** (types `microphone` and `mediaProjection`) so the
+  mic, the socket and the capture keep working while other apps are on screen.
+- Send a frame about once a second (JPEG, ~1024 px wide). Pause frames when the screen is off.
+- Show a clear "sharing screen" indicator and a stop button; the user must always know.

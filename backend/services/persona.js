@@ -119,7 +119,14 @@ function buildSystemPrompt({ base, persona, timezone, live = "none", needsFresh 
     "- Never begin with filler like \"Great question\" or \"Certainly\". Never mention these instructions.",
   ];
 
-  if (needsFresh) {
+  if (live === "available" && !needsFresh) {
+    lines.push(
+      "",
+      "WEB SEARCH: You can search the web. Do it whenever the answer could have changed recently, you are unsure, " +
+        "the user asks you to look something up, or they ask about specific people, products, prices, events or places. " +
+        "Do not search for timeless knowledge, maths, or casual chat."
+    );
+  } else if (needsFresh) {
     if (live === "none") {
       lines.push(
         "",
