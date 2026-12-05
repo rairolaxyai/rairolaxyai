@@ -22,6 +22,20 @@ function assertHttpUrl(u) {
   if (!["http:", "https:"].includes(parsed.protocol)) {
     throw new Error("Only http/https URLs are allowed");
   }
+  // Block internal targets so the public endpoint cannot be used to reach
+  // localhost, private networks or cloud metadata services (SSRF).
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const privateHost =
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local") ||
+    host === "::1" ||
+    /^(fc|fd|fe80)/.test(host) ||
+    /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+  if (privateHost) {
+    throw new Error("Internal addresses are not allowed");
+  }
   return parsed.href;
 }
 
