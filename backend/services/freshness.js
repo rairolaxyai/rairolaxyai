@@ -4,6 +4,7 @@ const FRESH = [
   /\bwho (is|are) the (current |present )?(president|prime minister|pm|ceo|chief minister|cm|captain|governor)\b/i,
   /\b(will|forecast|predict(ion)?s?|outlook|future|next (year|month|week|decade)|by 20\d\d|in 20\d\d|202[5-9]|20[3-9]\d)\b/i,
   /\b(kya hoga|hoga kya|bhavishya|bhavishyavani|aane wale|agle (saal|mahine|hafte)|aage kya)\b|(भविष्य|क्या होगा|आने वाले|अगले (साल|महीने|हफ्ते)|भविष्यवाणी)/i,
+  /\b(diwali|deepavali|holi|dussehra|dusshera|navratri|raksha ?bandhan|rakhi|janmashtami|ganesh (chaturthi|utsav)|maha ?shivratri|shivaratri|ram navami|hanuman jayanti|karwa chauth|dhanteras|bhai dooj|chhath|makar sankranti|lohri|pongal|onam|baisakhi|eid|ramzan|ramadan|muharram|christmas|good friday|easter|ekadashi|purnima|amavasya|muhurat|panchang|holiday|long weekend)\b|(दिवाली|दीपावली|होली|दशहरा|नवरात्रि|रक्षाबंधन|राखी|जन्माष्टमी|गणेश चतुर्थी|महाशिवरात्रि|रामनवमी|हनुमान जयंती|करवा चौथ|धनतेरस|भाई दूज|छठ|मकर संक्रांति|लोहड़ी|पोंगल|ओणम|बैसाखी|ईद|रमज़ान|मुहर्रम|क्रिसमस|मुहूर्त|एकादशी|पूर्णिमा|अमावस्या|पंचांग|छुट्टी)/i,
   /\b(aaj|abhi|kal|taaza|taza|khabar|samachar|mausam|bhav|kimat|ipl)\b/i,
   /(आज|अभी|ताज़ा|ताजा|खबर|ख़बर|समाचार|न्यूज़|न्यूज|मौसम|भाव|कीमत|लाइव|स्कोर|चुनाव|नतीजे|परिणाम|हाल ही|ट्रेंडिंग)/,
 ];

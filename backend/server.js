@@ -24,6 +24,7 @@ const { detectDepth, DEPTH_TOKENS } = require("./services/persona");
 const security = require("./services/security");
 const memoryService = require("./services/memory");
 const { createExtrasRouter } = require("./routes/extras");
+const { buildPanchangContext } = require("./services/panchangContext");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
@@ -1095,6 +1096,18 @@ async function prepareTurn(body = {}, user = null) {
     body.webSearch === true ||
     (body.webSearch !== false &&
       (needsFresh(last.content) || wantsSearch(last.content)));
+
+  // Hindu calendar questions (ekadashi, purnima, tithi...): dates computed on the server.
+  const pg = buildPanchangContext(last.content, {
+    location: body.location,
+    timezone: body.timezone
+  });
+  if (pg) {
+    messages = [
+      ...messages.slice(0, -1),
+      { role: "user", content: last.content + pg.block }
+    ];
+  }
 
   let live = "none";
   let sources = [];
