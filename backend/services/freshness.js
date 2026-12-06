@@ -2,6 +2,8 @@
 const FRESH = [
   /\b(news|headlines?|breaking|latest|today|tonight|yesterday|tomorrow|right now|currently|this (week|month|year)|live|score|scores|match result|weather|forecast|temperature|price of|rate of|stock|share price|sensex|nifty|bitcoin|exchange rate|election|results?|trending|released?|launch(ed)?|update on)\b/i,
   /\bwho (is|are) the (current |present )?(president|prime minister|pm|ceo|chief minister|cm|captain|governor)\b/i,
+  /\b(will|forecast|predict(ion)?s?|outlook|future|next (year|month|week|decade)|by 20\d\d|in 20\d\d|202[5-9]|20[3-9]\d)\b/i,
+  /\b(kya hoga|hoga kya|bhavishya|bhavishyavani|aane wale|agle (saal|mahine|hafte)|aage kya)\b|(भविष्य|क्या होगा|आने वाले|अगले (साल|महीने|हफ्ते)|भविष्यवाणी)/i,
   /\b(aaj|abhi|kal|taaza|taza|khabar|samachar|mausam|bhav|kimat|ipl)\b/i,
   /(आज|अभी|ताज़ा|ताजा|खबर|ख़बर|समाचार|न्यूज़|न्यूज|मौसम|भाव|कीमत|लाइव|स्कोर|चुनाव|नतीजे|परिणाम|हाल ही|ट्रेंडिंग)/,
 ];

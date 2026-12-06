@@ -1187,6 +1187,23 @@ app.post("/api/chat/stream", async (req, res) => {
 // ==================================================
 // CURRENT DATE / TIME  GET /api/now?tz=Asia/Kolkata
 // ==================================================
+// Shows which AI models this server will try first (use it to confirm the new code is deployed).
+app.get("/api/models", async (req, res) => {
+  try {
+    const gemini = GEMINI_API_KEY ? await getAvailableGeminiModels() : [];
+    res.json({
+      success: true,
+      version: require("./package.json").version,
+      gemini: gemini.slice(0, 8),
+      geminiLive: liveService.config().models,
+      nvidiaFallback: NVIDIA_API_KEY ? NVIDIA_MODEL : null,
+      chatGrounding: process.env.CHAT_GROUNDING || "always"
+    });
+  } catch (error) {
+    res.status(502).json({ success: false, error: safeError(error) });
+  }
+});
+
 app.get("/api/now", (req, res) => {
   res.json({ success: true, ...nowInfo(req.query.tz) });
 });
