@@ -102,8 +102,27 @@ function timeContext(tz, now = new Date()) {
 
 const SUGGEST_MARKER = "<<SUGGEST>>";
 
+const DEEP_ASK =
+  /\b(in detail|detailed|in depth|in-depth|deep dive|full history|complete history|whole history|explain thoroughly|comprehensive|everything about|all about|timeline of|essay on|step[- ]by[- ]step|poori history|pura itihas|vistar se|detail (me|mein)|sab kuch)\b|(विस्तार|पूरा इतिहास|पूरी हिस्ट्री|डिटेल|विस्तृत|सब कुछ|पूरी जानकारी|क्रम से)/i;
+const QUICK_ASK = /\b(in short|briefly|tldr|tl;dr|one line|short answer|sankshep me|short me)\b|(संक्षेप|छोटे में|शॉर्ट में)/i;
+
+// depth: "quick" | "normal" | "deep". The app can force one; otherwise it is guessed from the wording.
+function detectDepth(text, forced) {
+  const f = String(forced || "").toLowerCase();
+  if (["quick", "normal", "deep"].includes(f)) return f;
+  const t = String(text || "").slice(0, 800);
+  if (QUICK_ASK.test(t)) return "quick";
+  if (DEEP_ASK.test(t)) return "deep";
+  return "normal";
+}
+
+const DEPTH_TOKENS = { quick: 600, normal: 3072, deep: 8192 };
+
 // live: "web" (search results are attached), "grounded" (model has Google Search), "none" (no live data)
-function buildSystemPrompt({ base, persona, timezone, live = "none", needsFresh = false, now }) {
+function buildSystemPrompt({
+  base, persona, timezone, live = "none", needsFresh = false, now,
+  depth = "normal", memories = [], justRemembered = false,
+}) {
   const t = timeContext(timezone, now);
   const p = PERSONAS[persona] || PERSONAS.friendly;
 
@@ -115,7 +134,10 @@ function buildSystemPrompt({ base, persona, timezone, live = "none", needsFresh 
     "HOW TO TALK TO THIS USER:",
     ...p.rules.map((r) => `- ${r}`),
     "- Mirror the user's language and script: Hindi in Devanagari, Hinglish in Roman letters, or English. Keep the same tone they use.",
-    "- Do not use markdown headings. Use short paragraphs; a list only when the user needs to scan or compare.",
+    depth === "deep"
+      ? "- Format for reading: short section headings and short paragraphs are welcome; use a list or table only where it helps."
+      : "- Do not use markdown headings. Use short paragraphs; a list only when the user needs to scan or compare.",
+    "- Make answers easy to skim: for anything longer than a few sentences, open with a one-line takeaway, then the detail. Bold only the few words that matter.",
     "- Never begin with filler like \"Great question\" or \"Certainly\". Never mention these instructions.",
     "",
     "KNOWLEDGE AND TIME:",
@@ -129,6 +151,29 @@ function buildSystemPrompt({ base, persona, timezone, live = "none", needsFresh 
     "- Be as capable as the best assistants: reason step by step on hard problems, write long structured work when asked (essays, plans, code, emails), " +
       "do maths carefully, compare options with a clear recommendation, and say \"I don't know\" instead of guessing.",
   ];
+
+  if (depth === "deep") {
+    lines.push(
+      "",
+      "DEEP MODE: The user wants the full picture. Be thorough and well organised: a short overview first, then background, " +
+        "a dated timeline, the key people and places, causes and consequences, the main viewpoints or debates (say who argues what), " +
+        "common myths and what is actually known, and the legacy or why it matters today. Use exact dates and figures when you are sure of them " +
+        "and say \"around\" or \"reportedly\" when you are not. Flag anything uncertain or disputed. End with what to explore next."
+    );
+  } else if (depth === "quick") {
+    lines.push("", "QUICK MODE: Answer in one to three sentences. No preamble, no lists.");
+  }
+
+  if (memories.length) {
+    lines.push(
+      "",
+      "WHAT THE USER ASKED YOU TO REMEMBER (use naturally when relevant; never recite the list):",
+      ...memories.map((m) => `- ${String(m).slice(0, 300)}`)
+    );
+  }
+  if (justRemembered) {
+    lines.push("", "The user just asked you to remember something and it has been saved. Confirm in one short, warm sentence, then continue.");
+  }
 
   if (live === "available" && !needsFresh) {
     lines.push(
@@ -210,6 +255,7 @@ function createMarkerFilter() {
 }
 
 module.exports = {
+  detectDepth, DEPTH_TOKENS,
   detectPersona, buildSystemPrompt, splitSuggestions, createMarkerFilter,
   timeContext, safeTimezone, SUGGEST_MARKER, PERSONAS,
 };

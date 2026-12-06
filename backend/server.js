@@ -20,14 +20,21 @@ const {
   timeContext
 } = require("./services/persona");
 const { needsFresh, isNews, wantsSearch } = require("./services/freshness");
+const { detectDepth, DEPTH_TOKENS } = require("./services/persona");
+const security = require("./services/security");
+const memoryService = require("./services/memory");
+const { createExtrasRouter } = require("./routes/extras");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
-app.use(cors());
+app.use(security.requestLogger);
+app.use(security.securityHeaders);
+app.use(cors(security.corsOptions()));
 app.use(express.json({ limit: "12mb" }));
 app.use(authService.attachUser);
 
@@ -141,6 +148,7 @@ function safeError(error) {
   return String(error?.message || error)
     .replace(/key=[^&\s]+/gi, "key=[REDACTED]")
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]")
+    .replace(/nvapi-[A-Za-z0-9_-]{10,}/g, "[REDACTED]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
     .slice(0, 700);
 }
@@ -294,7 +302,10 @@ function isGeneralGeminiModel(modelName) {
     "robotics",
     "computer-use",
     "computer_use",
-    "native-audio"
+    "native-audio",
+    "image",
+    "live",
+    "dialog"
   ];
 
   if (excluded.some(part => name.includes(part))) {
@@ -314,6 +325,20 @@ function modelPriority(name) {
   return 4;
 }
 
+// Models that just failed are skipped for a while so replies stay fast.
+const modelCooldown = new Map();
+
+function markModelBad(model, error) {
+  const minutes = error?.status === 404 || error?.status === 403 ? 30 : 2;
+  modelCooldown.set(model, Date.now() + minutes * 60 * 1000);
+}
+
+function usableModels(models) {
+  const now = Date.now();
+  const ok = models.filter(m => (modelCooldown.get(m) || 0) < now);
+  return ok.length ? ok : models;
+}
+
 async function getAvailableGeminiModels(forceRefresh = false) {
   if (!GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is not configured.");
@@ -330,6 +355,7 @@ async function getAvailableGeminiModels(forceRefresh = false) {
   const discovered = [];
   let pageToken = "";
 
+  try {
   do {
     const params = new URLSearchParams({
       pageSize: "1000"
@@ -362,6 +388,14 @@ async function getAvailableGeminiModels(forceRefresh = false) {
 
     pageToken = data.nextPageToken || "";
   } while (pageToken);
+  } catch (error) {
+    // Google's model list is down: keep using the last good list.
+    if (geminiModelCache.length) {
+      console.error("Model discovery failed, using cached list:", safeError(error));
+      return geminiModelCache;
+    }
+    throw error;
+  }
 
   const unique = [...new Set(discovered)];
 
@@ -411,11 +445,11 @@ function groundingSources(data) {
   return out;
 }
 
-function geminiBody(contents, systemPrompt, grounding) {
+function geminiBody(contents, systemPrompt, grounding, maxTokens = 3072) {
   const body = {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
-    generationConfig: { temperature: 0.8, maxOutputTokens: 3072 }
+    generationConfig: { temperature: 0.8, maxOutputTokens: maxTokens }
   };
 
   // Google Search grounding: lets Gemini fetch live information itself.
@@ -431,7 +465,7 @@ async function askGemini(messages, options = {}) {
 
   const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
   const grounding = Boolean(options.grounding);
-  const models = await getAvailableGeminiModels();
+  const models = usableModels(await getAvailableGeminiModels());
   const contents = makeGeminiContents(messages);
   const failures = [];
 
@@ -444,9 +478,9 @@ async function askGemini(messages, options = {}) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding))
+          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens))
         },
-        grounding ? 60000 : 45000
+        options.maxTokens > 4000 ? 90000 : grounding ? 60000 : 45000
       );
 
       const answer = getText(data?.candidates?.[0]?.content?.parts);
@@ -461,6 +495,7 @@ async function askGemini(messages, options = {}) {
     } catch (error) {
       const reason = safeError(error);
       console.error(`Gemini model failed (${model}):`, reason);
+      markModelBad(model, error);
       failures.push({ model, error: reason });
 
       // Do not burn through every model on a bad key or quota problem.
@@ -481,13 +516,13 @@ async function askGemini(messages, options = {}) {
 async function streamGemini(messages, options, onToken) {
   const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
   const grounding = Boolean(options.grounding);
-  const models = await getAvailableGeminiModels();
+  const models = usableModels(await getAvailableGeminiModels());
   const contents = makeGeminiContents(messages);
   let lastError = null;
 
   for (const model of models.slice(0, 6)) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 90000);
+    const timer = setTimeout(() => controller.abort(), 120000);
     let started = false;
 
     try {
@@ -496,7 +531,7 @@ async function streamGemini(messages, options, onToken) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding)),
+          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens)),
           signal: controller.signal
         }
       );
@@ -542,6 +577,7 @@ async function streamGemini(messages, options, onToken) {
     } catch (error) {
       lastError = error;
       console.error(`Gemini stream failed (${model}):`, safeError(error));
+      markModelBad(model, error);
       // A model that already sent text cannot be replaced mid-answer.
       if (started) throw error;
     } finally {
@@ -555,7 +591,7 @@ async function streamGemini(messages, options, onToken) {
 // ==================================================
 // NVIDIA FALLBACK
 // ==================================================
-async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT) {
+async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT, maxTokens = 2048) {
   if (!NVIDIA_API_KEY) {
     throw new Error("NVIDIA_API_KEY is not configured.");
   }
@@ -578,7 +614,7 @@ async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT) {
           ...messages
         ],
         temperature: 0.7,
-        max_tokens: 2048,
+        max_tokens: Math.min(maxTokens, 4096),
         stream: false
       })
     },
@@ -641,7 +677,7 @@ async function askGeminiVision(image, prompt) {
   const { mimeType, base64Data } =
     parseImageDataUrl(image);
 
-  const models = await getAvailableGeminiModels();
+  const models = usableModels(await getAvailableGeminiModels()).slice(0, 6);
   const failures = [];
 
   for (const model of models) {
@@ -700,6 +736,7 @@ async function askGeminiVision(image, prompt) {
         reason
       );
 
+      markModelBad(model, error);
       failures.push({ model, error: reason });
     }
   }
@@ -757,6 +794,8 @@ app.get("/health", (req, res) => {
     success: true,
     app: "Rairolaxy AI",
     status: "healthy",
+    version: require("./package.json").version,
+    uptimeSeconds: Math.round(process.uptime()),
     aiConfigured: Boolean(
       GEMINI_API_KEY || NVIDIA_API_KEY
     ),
@@ -820,6 +859,29 @@ app.use(
   voiceRoutes
 );
 app.use("/api/conversations", authService.requireAuthIfEnabled);
+app.use(["/api/memory", "/api/feedback"], authService.requireAuthIfEnabled);
+
+// Chat and vision cost real money: limit them per user / IP.
+app.use(["/api/chat", "/api/vision"], rateLimit({ windowMs: 60000, max: 30 }));
+app.use("/api/conversations", rateLimit({ windowMs: 60000, max: 120 }));
+
+// The Inception routes spend the server's own paid key: login (when required),
+// a rate limit, and no streaming / huge outputs.
+app.use(
+  "/api/providers/inception",
+  authService.requireAuthIfEnabled,
+  rateLimit({ windowMs: 60000, max: 20 }),
+  (req, res, next) => {
+    if (req.method === "POST" && req.body && typeof req.body === "object") {
+      delete req.body.stream;
+      const max = Number(req.body.max_tokens);
+      if (!Number.isFinite(max) || max > 4096) req.body.max_tokens = 4096;
+    }
+    next();
+  }
+);
+
+app.use("/api", createExtrasRouter(() => pool, () => databaseReady));
 app.use("/api", researchRoutes);
 
 // ==================================================
@@ -870,6 +932,17 @@ app.get("/api/capabilities", (req, res) => {
       output: { audio: "pcm16 24kHz mono" },
       captions: true,
       interruption: true
+    },
+    chatFeatures: {
+      streamingEndpoint: "/api/chat/stream",
+      depthModes: ["quick", "normal", "deep"],
+      followUpSuggestions: true,
+      liveDataAndNews: true,
+      adaptsToUser: ["child", "friendly", "coder", "expert"],
+      memoryEndpoint: authService.isConfigured() && Boolean(pool) ? "/api/memory" : null,
+      feedbackEndpoint: Boolean(pool) ? "/api/feedback" : null,
+      conversationSearch: "/api/conversations?q=",
+      saveByConversationId: Boolean(pool)
     },
     webSearchInChat: searxngService.isConfigured(),
     search: {
@@ -924,10 +997,100 @@ app.get("/api/providers/gemini/models", async (req, res) => {
 // GEMINI -> NVIDIA FALLBACK
 // ==================================================
 // Prepares one chat turn: who is talking, whether live data is needed, and the prompt.
-async function prepareTurn(body = {}) {
-  let messages = normalizeMessages(body);
+async function loadHistory(userId, conversationId, limit = 20) {
+  if (!databaseReady || !userId || !/^[0-9a-fA-F-]{1,40}$/.test(String(conversationId || ""))) return [];
+
+  const owned = await pool.query(
+    `SELECT id FROM conversations WHERE id = $1 AND user_id = $2`,
+    [conversationId, userId]
+  );
+  if (!owned.rows.length) return [];
+
+  const r = await pool.query(
+    `SELECT role, content FROM (
+       SELECT role, content, id FROM messages
+       WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2
+     ) t ORDER BY id ASC`,
+    [conversationId, limit]
+  );
+  return r.rows.filter(m => ["user", "assistant"].includes(m.role));
+}
+
+// Saves one finished exchange into the conversation (only for logged-in owners).
+async function persistTurn(turn, answer, provider) {
+  if (!turn.conversationId || !turn.user || !databaseReady) return;
+
+  try {
+    const owned = await pool.query(
+      `SELECT id, title FROM conversations WHERE id = $1 AND user_id = $2`,
+      [turn.conversationId, turn.user.id]
+    );
+    if (!owned.rows.length) return;
+
+    await pool.query(
+      `INSERT INTO messages (conversation_id, role, content, provider)
+       VALUES ($1, 'user', $2, NULL), ($1, 'assistant', $3, $4)`,
+      [turn.conversationId, turn.userText.slice(0, 20000), answer.slice(0, 20000), provider]
+    );
+
+    const title = owned.rows[0].title;
+    const newTitle =
+      !title || title === "New Chat"
+        ? turn.userText.replace(/\s+/g, " ").trim().slice(0, 60)
+        : title;
+
+    await pool.query(
+      `UPDATE conversations SET updated_at = NOW(), title = $2 WHERE id = $1`,
+      [turn.conversationId, newTitle]
+    );
+  } catch (error) {
+    console.error("Could not save chat turn:", safeError(error));
+  }
+}
+
+async function prepareTurn(body = {}, user = null) {
+  // Logged-in users can send only conversationId: history comes from the database.
+  let historyBody = body;
+  if (
+    user &&
+    body.conversationId &&
+    !(Array.isArray(body.messages) && body.messages.length)
+  ) {
+    try {
+      const past = await loadHistory(user.id, body.conversationId);
+      if (past.length) historyBody = { ...body, messages: past };
+    } catch (error) {
+      console.error("Could not load history:", safeError(error));
+    }
+  }
+
+  let messages = normalizeMessages(historyBody);
   const last = messages[messages.length - 1];
+  const userText = last.content;
   const persona = detectPersona(messages, body.profile);
+  const depth = detectDepth(last.content, body.depth);
+
+  // Memory: only for logged-in users, only what they asked to be remembered.
+  let memories = [];
+  let justRemembered = false;
+  let memoryAction = null;
+
+  if (user && pool && databaseReady) {
+    try {
+      const fact = memoryService.extractRemember(last.content);
+      if (fact) {
+        await memoryService.addMemory(pool, user.id, fact);
+        justRemembered = true;
+        memoryAction = "saved";
+      } else if (memoryService.isForgetAll(last.content)) {
+        await memoryService.clearMemories(pool, user.id);
+        memoryAction = "cleared";
+      }
+      memories = (await memoryService.listMemories(pool, user.id, 20)).map(m => m.fact);
+    } catch (error) {
+      console.error("Memory skipped:", safeError(error));
+    }
+  }
   const wantFresh =
     body.webSearch === true ||
     (body.webSearch !== false &&
@@ -983,7 +1146,10 @@ async function prepareTurn(body = {}) {
       persona,
       timezone: body.timezone,
       live: state,
-      needsFresh: wantFresh
+      needsFresh: wantFresh,
+      depth,
+      memories,
+      justRemembered
     });
 
   return {
@@ -995,7 +1161,13 @@ async function prepareTurn(body = {}) {
     grounding,
     systemPrompt: promptFor(live),
     promptFor,
-    timezone: body.timezone
+    timezone: body.timezone,
+    depth,
+    maxTokens: DEPTH_TOKENS[depth],
+    userText,
+    user,
+    conversationId: body.conversationId || null,
+    memoryAction
   };
 }
 
@@ -1007,7 +1179,8 @@ async function answerOnce(turn) {
     try {
       const result = await askGemini(turn.messages, {
         systemPrompt: turn.systemPrompt,
-        grounding: turn.grounding
+        grounding: turn.grounding,
+        maxTokens: turn.maxTokens
       });
 
       return {
@@ -1032,7 +1205,7 @@ async function answerOnce(turn) {
     try {
       // NVIDIA has no Google Search: only keep "live" if we attached web results.
       const live = turn.live === "web" ? "web" : "none";
-      const raw = await askNvidia(turn.messages, turn.promptFor(live));
+      const raw = await askNvidia(turn.messages, turn.promptFor(live), turn.maxTokens);
 
       return {
         raw,
@@ -1063,7 +1236,7 @@ app.post("/api/chat", async (req, res) => {
   let turn;
 
   try {
-    turn = await prepareTurn(req.body || {});
+    turn = await prepareTurn(req.body || {}, req.user || null);
   } catch (error) {
     return res.status(400).json({
       success: false,
@@ -1075,6 +1248,7 @@ app.post("/api/chat", async (req, res) => {
     const out = await answerOnce(turn);
     const { text, suggestions } = splitSuggestions(out.raw);
     const answer = text || out.raw.trim();
+    await persistTurn(turn, answer, out.provider);
 
     return res.json({
       success: true,
@@ -1087,6 +1261,8 @@ app.post("/api/chat", async (req, res) => {
       model: out.model,
       fallbackUsed: out.fallbackUsed,
       persona: turn.persona,
+      depth: turn.depth,
+      memory: turn.memoryAction,
       liveData: out.liveUsed,
       suggestions,
       sources: out.sources,
@@ -1110,7 +1286,7 @@ app.post("/api/chat/stream", async (req, res) => {
   let turn;
 
   try {
-    turn = await prepareTurn(req.body || {});
+    turn = await prepareTurn(req.body || {}, req.user || null);
   } catch (error) {
     return res.status(400).json({ success: false, error: error.message });
   }
@@ -1126,7 +1302,7 @@ app.post("/api/chat/stream", async (req, res) => {
   let aborted = false;
   req.on("close", () => { aborted = true; });
 
-  send({ type: "meta", persona: turn.persona, liveData: turn.live === "web" || turn.live === "grounded" });
+  send({ type: "meta", persona: turn.persona, depth: turn.depth, memory: turn.memoryAction, liveData: turn.live === "web" || turn.live === "grounded" });
 
   const filter = createMarkerFilter();
   let sentAny = false;
@@ -1136,7 +1312,7 @@ app.post("/api/chat/stream", async (req, res) => {
 
     const result = await streamGemini(
       turn.messages,
-      { systemPrompt: turn.systemPrompt, grounding: turn.grounding },
+      { systemPrompt: turn.systemPrompt, grounding: turn.grounding, maxTokens: turn.maxTokens },
       chunk => {
         if (aborted) return;
         const visible = filter.push(chunk);
@@ -1149,6 +1325,7 @@ app.post("/api/chat/stream", async (req, res) => {
 
     const end = filter.end();
     if (end.rest) send({ type: "token", text: end.rest });
+    await persistTurn(turn, end.text || "", "Gemini");
 
     send({
       type: "done",
@@ -1164,6 +1341,7 @@ app.post("/api/chat/stream", async (req, res) => {
       try {
         const out = await answerOnce(turn);
         const { text, suggestions } = splitSuggestions(out.raw);
+        await persistTurn(turn, text || out.raw.trim(), out.provider);
         send({ type: "token", text: text || out.raw.trim() });
         send({
           type: "done",
@@ -1430,12 +1608,26 @@ app.get("/api/conversations", async (req, res) => {
   }
 
   try {
-    const result = await pool.query(
-      `SELECT * FROM conversations
-       WHERE user_id = $1
-       ORDER BY updated_at DESC`,
-      [userId]
-    );
+    const q = String(req.query.q || "").trim().slice(0, 100);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
+
+    // q searches titles and message text (case-insensitive).
+    const result = q
+      ? await pool.query(
+          `SELECT c.* FROM conversations c
+           WHERE c.user_id = $1 AND (
+             c.title ILIKE $2 OR EXISTS (
+               SELECT 1 FROM messages m
+               WHERE m.conversation_id = c.id AND m.content ILIKE $2))
+           ORDER BY c.updated_at DESC LIMIT $3`,
+          [userId, `%${q.replace(/[%_\\]/g, m => "\\" + m)}%`, limit]
+        )
+      : await pool.query(
+          `SELECT * FROM conversations
+           WHERE user_id = $1
+           ORDER BY updated_at DESC LIMIT $2`,
+          [userId, limit]
+        );
 
     return res.json({
       success: true,
@@ -1463,6 +1655,9 @@ app.post("/api/conversations/:id/messages", async (req, res) => {
   }
 
   const conversationId = req.params.id;
+  if (!/^[0-9a-fA-F-]{1,40}$/.test(conversationId)) {
+    return res.status(400).json({ success: false, error: "Bad conversation id." });
+  }
   const userId = authService.resolveUserId(req, req.body?.userId);
   const role = req.body?.role;
   const content = String(req.body?.content || "").trim();
@@ -1537,6 +1732,10 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
 
   const userId = authService.resolveUserId(req, req.query.userId);
 
+  if (!/^[0-9a-fA-F-]{1,40}$/.test(req.params.id)) {
+    return res.status(400).json({ success: false, error: "Bad conversation id." });
+  }
+
   if (!userId) {
     return res.status(400).json({
       success: false,
@@ -1559,9 +1758,10 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
     }
 
     const result = await pool.query(
-      `SELECT * FROM messages
-       WHERE conversation_id = $1
-       ORDER BY created_at ASC`,
+      `SELECT * FROM (
+         SELECT * FROM messages WHERE conversation_id = $1
+         ORDER BY id DESC LIMIT 500
+       ) t ORDER BY id ASC`,
       [req.params.id]
     );
 
@@ -1582,6 +1782,9 @@ app.get("/api/conversations/:id/messages", async (req, res) => {
 // ==================================================
 // SERVER START
 // ==================================================
+app.use(security.notFound);
+app.use(security.errorHandler);
+
 async function startServer() {
   await initializeDatabase();
 
@@ -1596,8 +1799,26 @@ async function startServer() {
     console.log("Call mode: ws://<host>/ws/call");
   });
 
+  // Longer than common proxy idle timeouts, so streams and keep-alive connections are not cut.
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
+
   liveService.attachLiveServer(httpServer, { systemPrompt: SYSTEM_PROMPT });
+
+  const shutdown = signal => {
+    console.log(`${signal} received, shutting down.`);
+    httpServer.close(() => {
+      (pool ? pool.end() : Promise.resolve()).finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 10000).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
+
+process.on("unhandledRejection", reason => {
+  console.error("Unhandled rejection:", safeError(reason));
+});
 
 startServer().catch(error => {
   console.error("Server startup error:", safeError(error));
