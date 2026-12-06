@@ -9,7 +9,18 @@
 //  - session resumption: when Google closes the connection (~10 min) we reconnect
 //    with the saved handle and the app never notices
 //  - Google Search tool for live facts, full-phone-screen aware prompt
-const WebSocket = require("ws");
+// "ws" is loaded lazily: if the host has not installed it yet, only call mode is off and
+// the rest of the server (chat!) still starts.
+let WebSocket = null;
+function loadWs() {
+  if (WebSocket) return true;
+  try {
+    WebSocket = require("ws");
+    return true;
+  } catch {
+    return false;
+  }
+}
 const auth = require("./auth");
 const { timeContext } = require("./persona");
 
@@ -42,7 +53,7 @@ function config() {
 }
 
 function isConfigured() {
-  return Boolean(config().apiKey);
+  return Boolean(config().apiKey) && loadWs();
 }
 
 function send(ws, obj) {
@@ -102,6 +113,10 @@ function buildSetup(start, systemPrompt, model, { handle, tools = true } = {}) {
 }
 
 function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." } = {}) {
+  if (!loadWs()) {
+    console.error('Call mode disabled: the "ws" package is not installed (run npm install).');
+    return null;
+  }
   const wss = new WebSocket.Server({ server: httpServer, path: "/ws/call", maxPayload: MAX_MSG_BYTES });
 
   wss.on("connection", (client, req) => {

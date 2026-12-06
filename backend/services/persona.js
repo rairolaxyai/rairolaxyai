@@ -116,7 +116,8 @@ function detectDepth(text, forced) {
   return "normal";
 }
 
-const DEPTH_TOKENS = { quick: 600, normal: 3072, deep: 8192 };
+// Generous limits: Gemini "thinking" models spend part of this budget on thinking before they answer.
+const DEPTH_TOKENS = { quick: 2048, normal: 8192, deep: 16384 };
 
 // live: "web" (search results are attached), "grounded" (model has Google Search), "none" (no live data)
 function buildSystemPrompt({

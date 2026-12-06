@@ -326,6 +326,9 @@ function modelPriority(name) {
   return 4;
 }
 
+// If Google Search keeps being rejected, stop asking for it for a while (faster replies).
+let groundingBlockedUntil = 0;
+
 // Models that just failed are skipped for a while so replies stay fast.
 const modelCooldown = new Map();
 
@@ -496,11 +499,13 @@ async function askGemini(messages, options = {}) {
     } catch (error) {
       const reason = safeError(error);
       console.error(`Gemini model failed (${model}):`, reason);
-      markModelBad(model, error);
+      // A rejected search tool says nothing about the model itself.
+      if (!grounding) markModelBad(model, error);
       failures.push({ model, error: reason });
 
       // Do not burn through every model on a bad key or quota problem.
-      if (failures.length >= 6) break;
+      // (Grounded requests give up sooner: we retry without search anyway.)
+      if (failures.length >= (grounding ? 2 : 6)) break;
     }
   }
 
@@ -578,7 +583,7 @@ async function streamGemini(messages, options, onToken) {
     } catch (error) {
       lastError = error;
       console.error(`Gemini stream failed (${model}):`, safeError(error));
-      markModelBad(model, error);
+      if (!grounding) markModelBad(model, error);
       // A model that already sent text cannot be replaced mid-answer.
       if (started) throw error;
     } finally {
@@ -863,7 +868,7 @@ app.use("/api/conversations", authService.requireAuthIfEnabled);
 app.use(["/api/memory", "/api/feedback"], authService.requireAuthIfEnabled);
 
 // Chat and vision cost real money: limit them per user / IP.
-app.use(["/api/chat", "/api/vision"], rateLimit({ windowMs: 60000, max: 30 }));
+app.use(["/api/chat", "/api/vision"], rateLimit({ windowMs: 60000, max: 60 }));
 app.use("/api/conversations", rateLimit({ windowMs: 60000, max: 120 }));
 
 // The Inception routes spend the server's own paid key: login (when required),
@@ -1135,7 +1140,7 @@ async function prepareTurn(body = {}, user = null) {
       }
     }
 
-    if (live === "none" && GEMINI_API_KEY) {
+    if (live === "none" && GEMINI_API_KEY && Date.now() > groundingBlockedUntil) {
       grounding = true;
       live = "grounded";
     }
@@ -1146,6 +1151,7 @@ async function prepareTurn(body = {}, user = null) {
   if (
     live === "none" &&
     GEMINI_API_KEY &&
+    Date.now() > groundingBlockedUntil &&
     body.webSearch !== false &&
     (process.env.CHAT_GROUNDING || "always") === "always"
   ) {
@@ -1190,11 +1196,30 @@ async function answerOnce(turn) {
 
   if (GEMINI_API_KEY) {
     try {
-      const result = await askGemini(turn.messages, {
-        systemPrompt: turn.systemPrompt,
-        grounding: turn.grounding,
-        maxTokens: turn.maxTokens
-      });
+      let result;
+
+      try {
+        result = await askGemini(turn.messages, {
+          systemPrompt: turn.systemPrompt,
+          grounding: turn.grounding,
+          maxTokens: turn.maxTokens
+        });
+      } catch (error) {
+        if (!turn.grounding) throw error;
+
+        // Google Search was rejected (quota, plan or model support): answer without it
+        // rather than not answering at all.
+        console.error("Grounded answer failed, retrying without search:", safeError(error));
+        groundingBlockedUntil = Date.now() + 10 * 60 * 1000;
+        turn.live = turn.live === "grounded" ? "none" : turn.live;
+        turn.systemPrompt = turn.promptFor("none");
+        turn.grounding = false;
+        result = await askGemini(turn.messages, {
+          systemPrompt: turn.systemPrompt,
+          grounding: false,
+          maxTokens: turn.maxTokens
+        });
+      }
 
       return {
         raw: result.answer,
