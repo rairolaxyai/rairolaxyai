@@ -25,6 +25,7 @@ const security = require("./services/security");
 const memoryService = require("./services/memory");
 const { createExtrasRouter } = require("./routes/extras");
 const { buildPanchangContext } = require("./services/panchangContext");
+const { normalizeFrame } = require("./services/frames");
 const searxngService = require("./services/searxng");
 const crawl4aiService = require("./services/crawl4ai");
 
@@ -639,49 +640,29 @@ async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT, maxTokens = 204
 }
 
 // ==================================================
-// IMAGE DATA VALIDATION
-// ==================================================
-function parseImageDataUrl(image) {
-  if (typeof image !== "string") {
-    throw new Error("Image is required.");
-  }
-
-  const match = image.match(
-    /^data:(image\/(?:jpeg|png|webp));base64,([\s\S]+)$/
-  );
-
-  if (!match) {
-    throw new Error(
-      "Image must be a JPEG, PNG or WEBP base64 data URL."
-    );
-  }
-
-  const mimeType = match[1];
-  const base64Data = match[2].replace(/\s/g, "");
-
-  if (
-    !base64Data ||
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(base64Data) ||
-    base64Data.length % 4 !== 0 ||
-    base64Data.length > 11200000
-  ) {
-    throw new Error("Invalid or oversized image data.");
-  }
-
-  return { mimeType, base64Data };
-}
-
-// ==================================================
 // GEMINI VISION
 // CAMERA + SCREEN FRAME ANALYSIS
 // ==================================================
-async function askGeminiVision(image, prompt) {
+async function askGeminiVision(images, prompt, source = "screen") {
   if (!GEMINI_API_KEY) {
     throw new Error("Vision requires GEMINI_API_KEY.");
   }
 
-  const { mimeType, base64Data } =
-    parseImageDataUrl(image);
+  const frames = (Array.isArray(images) ? images : [images]).map(normalizeFrame);
+  const parts = [
+    {
+      text:
+        (prompt || "Describe what is visible in this image.") +
+        (frames.length > 1
+          ? `\n\nThere are ${frames.length} ${source} frames, oldest first. Compare them if the question is about what changed.`
+          : "")
+    }
+  ];
+
+  frames.forEach((frame, index) => {
+    if (frames.length > 1) parts.push({ text: `Frame ${index + 1} of ${frames.length}:` });
+    parts.push({ inlineData: { mimeType: frame.mimeType, data: frame.base64 } });
+  });
 
   const models = usableModels(await getAvailableGeminiModels()).slice(0, 6);
   const failures = [];
@@ -701,24 +682,10 @@ async function askGeminiVision(image, prompt) {
             systemInstruction: {
               parts: [{ text: VISION_PROMPT }]
             },
-            contents: [{
-              role: "user",
-              parts: [
-                {
-                  text: prompt ||
-                    "Describe what is visible in this image."
-                },
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Data
-                  }
-                }
-              ]
-            }],
+            contents: [{ role: "user", parts }],
             generationConfig: {
               temperature: 0.4,
-              maxOutputTokens: 1024
+              maxOutputTokens: 4096
             }
           })
         },
@@ -1119,25 +1086,37 @@ async function prepareTurn(body = {}, user = null) {
   let grounding = false;
 
   if (wantFresh) {
-    if (searxngService.isConfigured()) {
-      try {
-        const news = isNews(last.content);
-        const web = await buildWebContext(last.content.slice(0, 300), {
-          categories: news ? "news" : undefined,
-          timeRange: news ? "day" : undefined
-        });
+    // Present-day sources: SearXNG (if set up) + dated Google News headlines, ranked by year fit.
+    try {
+      const news = isNews(last.content);
+      const web = await buildWebContext(last.content.slice(0, 300), {
+        now: new Date(),
+        fresh: true,
+        news: news ? true : undefined,
+        categories: news && searxngService.isConfigured() ? "news" : undefined,
+        timeRange: news ? "day" : undefined
+      });
 
-        if (web.block) {
-          messages = [
-            ...messages.slice(0, -1),
-            { role: "user", content: last.content + web.block }
-          ];
-          sources = web.sources;
-          live = "web";
-        }
-      } catch (error) {
-        console.error("Web search skipped:", safeError(error));
+      if (web.block) {
+        messages = [
+          ...messages.slice(0, -1),
+          { role: "user", content: last.content + web.block }
+        ];
+        sources = web.sources;
+        live = "web";
       }
+    } catch (error) {
+      console.error("Web search skipped:", safeError(error));
+    }
+
+    // Without our own search engine, let Gemini also search Google for anything the headlines miss.
+    if (
+      GEMINI_API_KEY &&
+      !searxngService.isConfigured() &&
+      Date.now() > groundingBlockedUntil
+    ) {
+      grounding = true;
+      if (live === "none") live = "grounded";
     }
 
     if (live === "none" && GEMINI_API_KEY && Date.now() > groundingBlockedUntil) {
@@ -1212,7 +1191,7 @@ async function answerOnce(turn) {
         console.error("Grounded answer failed, retrying without search:", safeError(error));
         groundingBlockedUntil = Date.now() + 10 * 60 * 1000;
         turn.live = turn.live === "grounded" ? "none" : turn.live;
-        turn.systemPrompt = turn.promptFor("none");
+        turn.systemPrompt = turn.promptFor(turn.live === "web" ? "web" : "none");
         turn.grounding = false;
         result = await askGemini(turn.messages, {
           systemPrompt: turn.systemPrompt,
@@ -1430,21 +1409,31 @@ app.get("/api/now", (req, res) => {
 // ==================================================
 app.post("/api/vision", async (req, res) => {
   const body = req.body || {};
+  const source = body.source === "camera" ? "camera" : "screen";
 
-  if (!["camera", "screen"].includes(body.source)) {
+  // One frame (image) or up to 4 frames (images, oldest first) from the app.
+  const images = Array.isArray(body.images) && body.images.length
+    ? body.images.slice(-4)
+    : body.image
+      ? [body.image]
+      : [];
+
+  if (!images.length) {
     return res.status(400).json({
       success: false,
-      error: 'source must be "camera" or "screen".'
+      error: 'Send "image" (one frame) or "images" (up to 4 frames).'
     });
   }
 
+  const question =
+    typeof body.prompt === "string" && body.prompt.trim()
+      ? body.prompt.trim()
+      : typeof body.question === "string"
+        ? body.question.trim()
+        : "";
+
   try {
-    const result = await askGeminiVision(
-      body.image,
-      typeof body.prompt === "string"
-        ? body.prompt.trim()
-        : ""
-    );
+    const result = await askGeminiVision(images, question.slice(0, 2000), source);
 
     return res.json({
       success: true,
@@ -1454,14 +1443,17 @@ app.post("/api/vision", async (req, res) => {
       response: result.answer,
       provider: "Gemini",
       model: result.model,
-      source: body.source
+      source,
+      frames: images.length
     });
   } catch (error) {
     console.error("Vision error:", safeError(error));
 
-    return res.status(error.status || 502).json({
+    const bad = /Image|base64|JPEG|small|large/.test(error.message || "");
+
+    return res.status(bad ? 400 : error.status || 502).json({
       success: false,
-      error: safeError(error)
+      error: bad ? error.message : safeError(error)
     });
   }
 });

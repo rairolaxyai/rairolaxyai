@@ -97,7 +97,8 @@ function timeContext(tz, now = new Date()) {
   const time = new Intl.DateTimeFormat("en-IN", {
     timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true,
   }).format(now);
-  return { zone, date, time, iso: now.toISOString() };
+  const year = Number(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric" }).format(now));
+  return { zone, date, time, year, iso: now.toISOString() };
 }
 
 const SUGGEST_MARKER = "<<SUGGEST>>";
@@ -174,6 +175,19 @@ function buildSystemPrompt({
   }
   if (justRemembered) {
     lines.push("", "The user just asked you to remember something and it has been saved. Confirm in one short, warm sentence, then continue.");
+  }
+
+  if (needsFresh || live === "available") {
+    const yy = String((t.year + 1) % 100).padStart(2, "0");
+    lines.push(
+      "",
+      `PRESENT-DAY RULE: The current year is ${t.year} and the current academic or financial session is ${t.year}-${yy}. ` +
+        `When you search, put ${t.year} (or ${t.year}-${yy}) in the query and prefer official sources (government, board, company or organisation sites) ` +
+        "and pages published recently. When the user says \"this year\", \"latest\", \"new\" or names the current year, present only items from that year or session as current. " +
+        "Material from earlier years may be mentioned only if clearly labelled with its year, and never as the answer. " +
+        `Exam and admission material for the ${t.year}-${yy} session is often called \"${t.year + 1}\" (for example \"Board Exams ${t.year + 1}\"): that still counts as current. ` +
+        "If you cannot find anything for the requested year, say so plainly and name the newest year you did find."
+    );
   }
 
   if (live === "available" && !needsFresh) {

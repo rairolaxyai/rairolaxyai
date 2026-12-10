@@ -75,3 +75,45 @@ test("auth tokens: valid, tampered, wrong secret", () => {
   assert.strictEqual(auth.verifyToken(token.slice(0, -2) + "xx"), null);
   assert.ok(auth.verifyPassword("hunter2hunter2", auth.hashPassword("hunter2hunter2")));
 });
+
+const recency = require("../services/recency");
+const frames = require("../services/frames");
+const news = require("../services/news");
+
+test("year logic: this-year questions prefer 2026 / 2026-27 and mark old years", () => {
+  const now = new Date("2026-12-11T00:00:00Z");
+  assert.strictEqual(recency.wantedYear("CBSE 10th sample paper jo is saal 2026 mein jaari hue", now), 2026);
+  assert.strictEqual(recency.wantedYear("what is photosynthesis", now), null);
+  assert.ok(recency.expandQueries("CBSE class 10 sample papers released", now).some((q) => q.includes("2026-27")));
+  const ranked = recency.rerank(
+    [
+      { title: "CBSE Class 10 Sample Paper 2023-24", url: "a" },
+      { title: "CBSE Sample Papers Class 10 2026-27 Released", url: "b" },
+      { title: "Board Exams 2027: CBSE 10th sample papers out", url: "c" },
+    ],
+    2026, now
+  );
+  assert.strictEqual(ranked[0].url, "b");
+  assert.strictEqual(ranked[2].url, "a");
+  assert.match(recency.ageNote({ title: "Sample Paper 2023-24" }, 2026), /OLD/);
+});
+
+test("frames: data URL, plain base64, url-safe base64 and wrong mime all work", () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 1)]).toString("base64");
+  for (const input of [jpg, "data:image/jpg;base64," + jpg, "data:application/octet-stream;base64," + jpg,
+    jpg.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")]) {
+    assert.strictEqual(frames.normalizeFrame(input).mimeType, "image/jpeg");
+  }
+  assert.throws(() => frames.normalizeFrame("data:image/jpeg;base64,AAAA"));
+  assert.throws(() => frames.normalizeFrame("not an image at all!!"));
+});
+
+test("news feed parsing", () => {
+  const xml = `<rss><channel><item><title>CBSE releases sample papers - Careers360</title><link>https://x.com/a?b=1&amp;c=2</link><pubDate>Mon, 09 Nov 2026 10:00:00 GMT</pubDate><source url="https://c.com">Careers360</source></item></channel></rss>`;
+  const [item] = news.parseRss(xml);
+  assert.strictEqual(item.title, "CBSE releases sample papers");
+  assert.strictEqual(item.source, "Careers360");
+  assert.strictEqual(item.url, "https://x.com/a?b=1&c=2");
+  assert.strictEqual(item.published.slice(0, 10), "2026-11-09");
+  assert.strictEqual(news.topicOf("aaj ki news kya hai"), "");
+});

@@ -40,6 +40,15 @@ facts, current date/time, and a "whole phone screen, any app" screen-sharing pro
 | `{"type":"reconnected"}` | connection was renewed; keep going (no action) |
 | `{"type":"error","error":"..."}` / `{"type":"closed"}` | show message, end call |
 
+## Screen / camera frames
+
+Send `{"type":"video","source":"screen","data":"..."}`. `data` may be a data URL
+(`data:image/jpeg;base64,...`) or plain base64, JPEG, PNG or WEBP; the server checks the real file
+type itself. Unchanged screens are skipped (re-sent every ~4 s), and at most 2 frames per second are
+used. Every ~3 seconds the server sends `{"type":"video_status","accepted":N,"duplicates":N,"dropped":N,
+"rejected":N,"lastError":"..."}` so the app can tell whether its frames are arriving; if `rejected`
+grows, `lastError` says why.
+
 ## Limits
 
 One call per user (`CALL_MAX_PER_USER`), `CALL_MAX_MINUTES` per call (default 30),

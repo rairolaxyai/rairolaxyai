@@ -21,7 +21,9 @@ function loadWs() {
     return false;
   }
 }
+const crypto = require("crypto");
 const auth = require("./auth");
+const { normalizeFrame } = require("./frames");
 const { timeContext } = require("./persona");
 
 const LIVE_URL =
@@ -31,6 +33,7 @@ const MAX_SESSION_MS = Number(process.env.CALL_MAX_MINUTES || 30) * 60 * 1000;
 const MAX_PER_USER = Number(process.env.CALL_MAX_PER_USER || 1);
 const MAX_MSG_BYTES = 3 * 1024 * 1024; // one video frame / audio chunk
 const MAX_FRAMES_PER_SEC = 2;
+const STATIC_RESEND_MS = 4000; // an unchanged screen is re-sent at most this often
 const MAX_RECONNECTS = 6;
 
 const active = new Map(); // key -> count
@@ -148,7 +151,18 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
     let startMsg = null;
     let ready = false;
     let closed = false;
-    let lastFrame = 0;
+    // Screen / camera frame bookkeeping
+    const lastFrameAt = { screen: 0, camera: 0 };
+    const lastFrameHash = { screen: "", camera: "" };
+    const stats = { accepted: 0, duplicates: 0, dropped: 0, rejected: 0, lastError: "", source: "" };
+    let statsSent = "";
+    const statsTimer = setInterval(() => {
+      const snapshot = JSON.stringify(stats);
+      if (snapshot !== statsSent && stats.accepted + stats.duplicates + stats.dropped + stats.rejected > 0) {
+        statsSent = snapshot;
+        send(client, { type: "video_status", ...stats });
+      }
+    }, 3000);
     let handle = null; // session resumption handle
     let reconnects = 0;
     let wasReady = false; // has this call ever been live?
@@ -169,6 +183,7 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
       if (closed) return;
       closed = true;
       clearTimeout(timer);
+      clearInterval(statsTimer);
       active.set(key, Math.max(0, (active.get(key) || 1) - 1));
       try { upstream?.close(); } catch {}
       try { client.close(); } catch {}
@@ -258,11 +273,33 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
         // 16-bit PCM, 16 kHz, mono, base64
         upstream.send(JSON.stringify({ realtimeInput: { audio: { data: m.data, mimeType: "audio/pcm;rate=16000" } } }));
       } else if (m.type === "video" && typeof m.data === "string") {
+        // source: "screen" (whole phone screen, any app) or "camera".
+        const src = m.source === "camera" ? "camera" : "screen";
+        stats.source = src;
+        let frame;
+        try {
+          // Accepts data URLs and plain base64; JPEG, PNG or WEBP (checked from the file itself).
+          frame = normalizeFrame(m.data);
+        } catch (e) {
+          stats.rejected += 1;
+          stats.lastError = e.message;
+          return;
+        }
         const now = Date.now();
-        if (now - lastFrame < 1000 / MAX_FRAMES_PER_SEC) return; // drop extra frames
-        lastFrame = now;
-        // source: "screen" (whole phone screen) or "camera"; both are plain JPEG frames.
-        upstream.send(JSON.stringify({ realtimeInput: { video: { data: m.data, mimeType: "image/jpeg" } } }));
+        if (now - lastFrameAt[src] < 1000 / MAX_FRAMES_PER_SEC) {
+          stats.dropped += 1; // faster than the allowed frame rate
+          return;
+        }
+        // An unchanged screen adds nothing: skip it, but refresh every few seconds.
+        const hash = crypto.createHash("sha1").update(frame.base64).digest("hex");
+        if (hash === lastFrameHash[src] && now - lastFrameAt[src] < STATIC_RESEND_MS) {
+          stats.duplicates += 1;
+          return;
+        }
+        lastFrameAt[src] = now;
+        lastFrameHash[src] = hash;
+        stats.accepted += 1;
+        upstream.send(JSON.stringify({ realtimeInput: { video: { data: frame.base64, mimeType: frame.mimeType } } }));
       } else if (m.type === "text" && typeof m.text === "string") {
         upstream.send(JSON.stringify({ realtimeInput: { text: m.text.slice(0, 4000) } }));
       } else if (m.type === "audio_end") {

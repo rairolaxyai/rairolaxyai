@@ -11,6 +11,7 @@ and `/api/auth/*` needs the token.
     `depth` (`quick` | `normal` | `deep`, auto-detected from wording), `webSearch` (`true` force, `false` off),
     `profile: { mode: "child" | "coder" | "expert" | "friendly" }`
   - reply: `reply`, `suggestions[]` (3 follow-up questions), `sources[]`, `persona`, `depth`, `liveData`, `memory`, `now`
+- Present-day search: the year is detected ("this year", 2026, "2026-27"), added to queries, results are ranked by year fit and older-year pages are marked OLD; dated Google News headlines are merged in.
 - Live data (news, "today", scores, prices, future/forecast questions, "search karo"): SearXNG, else Gemini Google Search.
 - `GET /api/now?tz=` current date/time. `GET /api/models` model order (check the deployed version).
 
@@ -23,7 +24,7 @@ and `/api/auth/*` needs the token.
 `GET/POST /api/conversations/:id/messages`.
 
 ## Other
-`POST /api/vision` (camera or whole-screen frame), `POST /api/feedback` (`rating` 1 or -1),
+`POST /api/vision` (`image` or `images[]` up to 4 frames oldest first, `source` camera|screen, `question`; data URL or plain base64, JPEG/PNG/WEBP), `POST /api/feedback` (`rating` 1 or -1),
 `GET /api/search`, `POST /api/crawl`, `POST /api/agent/research`, `POST /api/voice/tts|stt`,
 `wss://<host>/ws/call` (see CALL_MODE.md), `/api/providers/inception/*` (login + rate limited).
 

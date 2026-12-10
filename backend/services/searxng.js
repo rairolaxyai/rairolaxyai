@@ -29,6 +29,7 @@ async function search(query, opts = {}) {
       url: r.url,
       snippet: r.content || "",
       engine: r.engine,
+      published: r.publishedDate || r.pubdate || "",
     })),
     suggestions: data.suggestions || [],
   };
