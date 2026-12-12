@@ -11,6 +11,7 @@ const SUBJECTS = [
 ];
 
 const NUMBER_WORDS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10 };
+const { browse } = require("./browse");
 const MAX_PDF_BYTES = 18 * 1024 * 1024;
 const OFFICIAL_HOSTS = /(^|\.)(nic\.in|gov\.in|cbse\.gov\.in)$/i;
 
@@ -93,6 +94,22 @@ async function findPaper(req, { searchFn, fetchImpl } = {}) {
       tried.push(`${url}: ${e.message}`);
     }
   }
+  // Read the board's own listing pages like a browser would and pick the newest matching PDF link.
+  try {
+    const pages = ["https://cbseacademic.nic.in/sqp.html", `https://cbseacademic.nic.in/SQP_CLASS${req.klass === 12 ? "XII" : "X"}_${req.start}-${String(req.start + 1).slice(2)}.html`];
+    const links = [];
+    for (const page of pages) {
+      try { links.push(...(await browse(page, { wantLinks: true, maxChars: 1000 })).links); } catch (e) { tried.push(`${page}: ${e.message}`); }
+    }
+    const pdfs = links
+      .filter(l => /\.pdf($|\?)/i.test(l.url) && OFFICIAL_HOSTS.test(new URL(l.url).hostname))
+      .map(l => ({ ...l, sc: score(l.url, req) + (req.subject && new RegExp(req.subject.name.replace(/Mathematics\s*/i, "math"), "i").test(l.text) ? 2 : 0) }))
+      .filter(l => l.sc >= 6) // must match the wanted session AND subject, never an older year
+      .sort((a, b) => b.sc - a.sc);
+    for (const l of pdfs.slice(0, 3)) {
+      try { return { url: l.url, buf: await downloadPdf(l.url, { fetchImpl }), official: true }; } catch (e) { tried.push(`${l.url}: ${e.message}`); }
+    }
+  } catch (e) { tried.push(`index: ${e.message}`); }
   if (searchFn) {
     const label = req.subject ? req.subject.name : "";
     const results = (await searchFn(`CBSE Class ${req.klass} ${label} sample question paper ${req.start}-${String(req.start + 1).slice(2)} cbseacademic.nic.in pdf`).catch(() => [])) || [];

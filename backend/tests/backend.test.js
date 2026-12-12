@@ -205,3 +205,32 @@ test("explainer: wrong arithmetic is caught and repaired", async () => {
   assert.equal(ex.isLanguageLesson("mujhe hindi sikhao"), true);
   assert.equal(ex.isLanguageLesson("what is gravity"), false);
 });
+
+test("browse: blocks private hosts, extracts links, falls back to plain fetch", async () => {
+  process.env.BROWSE_JINA = "false";
+  const b = require("../services/browse");
+  await assert.rejects(b.browse("http://127.0.0.1/x"));
+  const html = '<a href="/a/ClassX_2026_27/MathsBasic-SQP.pdf">Maths</a><p>hello world</p>';
+  const r = await b.browse("https://cbseacademic.nic.in/sqp.html", { fetchImpl: async () => ({ ok: true, text: async () => html }) });
+  assert.equal(r.tier, "http");
+  assert.equal(r.links[0].url, "https://cbseacademic.nic.in/a/ClassX_2026_27/MathsBasic-SQP.pdf");
+});
+
+test("docqa: finds this year's PDF from the board index, ignores older years", async () => {
+  process.env.BROWSE_JINA = "false";
+  const d = require("../services/docqa");
+  const req = d.detect("cbse class 10 maths basic sample paper question 3", new Date("2026-12-12"));
+  const index = '<a href="/web_material/SQP/ClassX_2023_24/MathsBasic-SQP.pdf">old</a><a href="/web_material/SQP/ClassX_2026_27/MathsBasic-SQP.pdf">new</a>';
+  const seen = [];
+  const fetchImpl = async (url) => {
+    seen.push(url);
+    if (/\.pdf/.test(url)) {
+      if (!url.includes("2026_27")) return { ok: false, status: 404 };
+      return { ok: true, url, headers: new Map(), arrayBuffer: async () => Buffer.from("%PDF-1.7 x") };
+    }
+    return { ok: true, text: async () => index };
+  };
+  const paper = await d.findPaper(req, { fetchImpl });
+  assert.ok(paper.url.includes("2026_27"));
+  assert.ok(!seen.some((u) => u.includes("2023_24")));
+});

@@ -16,6 +16,7 @@ const { tryInstant } = require("./services/instant");
 const { AnswerCache } = require("./services/cache");
 const answerCache = new AnswerCache();
 const docqa = require("./services/docqa");
+const browseService = require("./services/browse");
 const phoneCommand = require("./services/phoneCommand");
 const { createPhoneRouter } = require("./routes/phone");
 const { createExplainRouter } = require("./routes/explain");
@@ -870,6 +871,17 @@ app.use(
 
 app.use("/api", createExtrasRouter(() => pool, () => databaseReady));
 app.use("/api", researchRoutes);
+// Read any page like a browser (JS pages too) and list its links. POST /api/browse {url, links?:bool}
+app.post("/api/browse", rateLimit({ windowMs: 60000, max: 30 }), async (req, res) => {
+  const url = String(req.body?.url || "");
+  if (!/^https?:\/\//i.test(url)) return res.status(400).json({ success: false, error: "url must start with http(s)://" });
+  try {
+    const out = await browseService.browse(url, { wantLinks: req.body?.links !== false, maxChars: 40000 });
+    res.json({ success: true, ...out });
+  } catch (error) {
+    res.status(502).json({ success: false, error: "Could not read that page.", tried: error.tried || [] });
+  }
+});
 app.use(createExplainRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit, timeContext }));
 app.use(createPhoneRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit }));
 
@@ -1093,6 +1105,22 @@ async function prepareTurn(body = {}, user = null) {
     (body.webSearch !== false &&
       (needsFresh(last.content) || wantsSearch(last.content)));
 
+  // The user pasted a link: read the page itself (JS pages too) so the answer comes from it.
+  const pasted = last.content.match(/https?:\/\/[^\s<>"')]+/i);
+  let pastedSource = null;
+  if (pasted && !docqa.detect(last.content)) {
+    try {
+      const page = await browseService.browse(pasted[0], { wantLinks: false, maxChars: 14000 });
+      messages = [
+        ...messages.slice(0, -1),
+        { role: "user", content: last.content + `\n\n[PAGE CONTENT of ${page.url} (read just now via ${page.tier})]\n${page.text}\n[END PAGE CONTENT]` }
+      ];
+      pastedSource = { n: 1, title: page.url, url: page.url };
+    } catch (error) {
+      console.error("Link read failed:", safeError(error));
+    }
+  }
+
   // Hindu calendar questions (ekadashi, purnima, tithi...): dates computed on the server.
   const pg = buildPanchangContext(last.content, {
     location: body.location,
@@ -1106,8 +1134,9 @@ async function prepareTurn(body = {}, user = null) {
   }
 
   let live = "none";
-  let sources = [];
+  let sources = pastedSource ? [pastedSource] : [];
   let grounding = false;
+  if (pastedSource) live = "web";
 
   // "Explain question N of this year's CBSE sample paper": use the official PDF itself.
   let docReq = null;

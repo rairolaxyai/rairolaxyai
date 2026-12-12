@@ -9,7 +9,7 @@
 const APPS = [
   { re: /youtube|यूट्यूब|यू ट्यूब/i, name: "YouTube", pkg: "com.google.android.youtube" },
   { re: /spotify|स्पॉटिफाई/i, name: "Spotify", pkg: "com.spotify.music" },
-  { re: /whatsapp|वॉट्सऐप|व्हाट्सएप|वाट्सएप|व्हाट्सऐप/i, name: "WhatsApp", pkg: "com.whatsapp" },
+  { re: /whatsapp|वॉट्सऐप|व्हाट्सएप|वाट्सएप|व्हाट्सऐप/i, name: "WhatsApp", pkg: "com.whatsapp", alt: ["com.whatsapp.w4b"] },
   { re: /\bclaude\b|क्लाउड|क्लॉड/i, name: "Claude", pkg: "com.anthropic.claude" },
   { re: /chatgpt|चैट\s*जीपीटी/i, name: "ChatGPT", pkg: "com.openai.chatgpt" },
   { re: /instagram|इंस्टाग्राम|insta\b/i, name: "Instagram", pkg: "com.instagram.android" },
@@ -86,10 +86,11 @@ function messageRequest(t) {
   }
   // Messaging inside another app (Claude, WhatsApp to a name, Telegram...) is a screen task.
   if (app && app.name !== "Phone") {
+    // ANY contact works: a number goes straight to wa.me; a name is searched inside the app by the agent loop.
     if (app.name === "WhatsApp" && num && text) {
-      return { kind: "direct", say: `WhatsApp par ${who} ko message taiyaar kar raha hoon.`, steps: [{ action: "open_intent", app: app.pkg, uri: `https://wa.me/${who.replace(/^\+/, "")}?text=${encodeURIComponent(text)}` }, { action: "needs_confirmation", why: "Message bhejne se pehle aapki haan chahiye." }] };
+      return { kind: "direct", say: `WhatsApp par ${who} ko message taiyaar kar raha hoon.`, steps: [{ action: "open_intent", app: app.pkg, alt: app.alt || [], uri: `https://wa.me/${who.replace(/^\+/, "")}?text=${encodeURIComponent(text)}` }, { action: "needs_confirmation", why: "Message bhejne se pehle aapki haan chahiye." }] };
     }
-    return { kind: "agent", goal: t, app: app.pkg };
+    return { kind: "agent", goal: t, app: app.pkg, alt: app.alt || [], contact: who, text };
   }
   if (!who) return { kind: "clarify", question: "Message kisko bhejna hai? Naam ya number bataiye." };
   if (!text) return { kind: "clarify", question: `${who} ko kya likhna hai?` };
@@ -133,7 +134,7 @@ function openRequest(t) {
   if (!app) return null;
   const rest = cleanQuery(t);
   if (rest && rest.length > 2) return { kind: "agent", goal: t, app: app.pkg }; // "open Claude and send ..."
-  return { kind: "direct", say: `${app.name} khol raha hoon.`, steps: [{ action: "launch_app", app: app.pkg }] };
+  return { kind: "direct", say: `${app.name} khol raha hoon.`, steps: [{ action: "launch_app", app: app.pkg, alt: app.alt || [] }] };
 }
 
 const SYSTEM_BUTTONS = [

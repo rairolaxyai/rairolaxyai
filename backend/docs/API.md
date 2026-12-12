@@ -39,3 +39,6 @@ request IDs, no chat text in logs, graceful shutdown.
 - "CBSE class 10 maths basic sample paper question 3": server downloads the official PDF from cbseacademic.nic.in (current session, then previous), gives the PDF to Gemini, `sources` holds the PDF URL. If the PDF cannot be opened the AI says so instead of guessing.
 - `POST /api/phone/plan`, `POST /api/phone/step`, `GET /api/phone/actions`; `/api/chat` with `"device":"android"` returns `phoneTask`. See `docs/PHONE_AGENT.md`.
 - `POST /api/explain {question, level: child|simple|normal|expert, language: hindi|hinglish|english, image?}` -> `{title, summary, steps:[{say,write,highlight,pause}], quiz, verified}`. Arithmetic is re-checked on the server (`verified`, one automatic repair). "Hindi sikhao"-type questions switch to a slow letters/words lesson.
+
+## Browser-style reading
+`POST /api/browse {url, links?}` -> `{text, links:[{url,text}], tier}`. Tiers: your Crawl4AI (if `CRAWL4AI_URL`), Jina Reader (`BROWSE_JINA=false` to disable; it sends the URL to r.jina.ai), plain fetch. Links pasted in a chat message are read the same way. CBSE paper lookup also reads the board's listing pages and only accepts PDFs of the wanted session.

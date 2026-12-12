@@ -29,14 +29,17 @@ const { timeContext } = require("./persona");
 const LIVE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
-const MAX_SESSION_MS = Number(process.env.CALL_MAX_MINUTES || 30) * 60 * 1000;
+const MAX_SESSION_MS = Number(process.env.CALL_MAX_MINUTES || 240) * 60 * 1000;
 const MAX_PER_USER = Number(process.env.CALL_MAX_PER_USER || 1);
 const MAX_MSG_BYTES = 3 * 1024 * 1024; // one video frame / audio chunk
 const MAX_FRAMES_PER_SEC = 2;
 const STATIC_RESEND_MS = 4000; // an unchanged screen is re-sent at most this often
-const MAX_RECONNECTS = 6;
+const MAX_RECONNECTS = 12;          // in a row, without a stable stretch between them
+const STABLE_MS = 60 * 1000;        // a connection that lived this long resets the counter
+const HEARTBEAT_MS = Number(process.env.CALL_HEARTBEAT_MS || 20000);     // ping both sides so proxies / sleeping phones do not silently drop the call
+const STALL_MS = Number(process.env.CALL_STALL_MS || 15000);         // user spoke but the model produced nothing for this long -> restart upstream
 
-const active = new Map(); // key -> count
+const active = new Map(); // key -> end() of the running call
 
 function config() {
   const first = process.env.GEMINI_LIVE_MODEL || "models/gemini-3.8-live";
@@ -141,11 +144,9 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
     }
 
     const key = user?.id || req.socket.remoteAddress || "anon";
-    if ((active.get(key) || 0) >= MAX_PER_USER) {
-      send(client, { type: "error", error: "A call is already active." });
-      return client.close(4429);
-    }
-    active.set(key, (active.get(key) || 0) + 1);
+    // A new call from the same user replaces the old one (a phone that lost network leaves a ghost call behind).
+    const previous = active.get(key);
+    if (previous) { try { previous(); } catch {} }
 
     let upstream = null;
     let startMsg = null;
@@ -174,17 +175,37 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
     ];
     let attempt = 0;
 
+    active.set(key, () => end());
     const timer = setTimeout(() => {
       send(client, { type: "error", error: "Call time limit reached." });
       end();
     }, MAX_SESSION_MS);
+
+    // ---- keep-alive + stall watchdog (long calls) ----
+    let clientAlive = true;
+    let pendingSince = 0;  // user spoke, model has not answered yet
+    let connectedAt = 0;
+    client.on("pong", () => { clientAlive = true; });
+    const heartbeat = setInterval(() => {
+      if (!clientAlive) { console.error("Call client unresponsive, closing"); return end(); }
+      clientAlive = false;
+      try { client.ping(); } catch {}
+      try { if (upstream && upstream.readyState === WebSocket.OPEN) upstream.ping(); } catch {}
+      if (pendingSince && ready && Date.now() - pendingSince > STALL_MS && handle) {
+        pendingSince = 0;
+        console.error("Live model stalled, resuming session");
+        send(client, { type: "reconnecting", reason: "stalled" });
+        try { upstream.close(); } catch {}
+      }
+    }, HEARTBEAT_MS);
 
     function end() {
       if (closed) return;
       closed = true;
       clearTimeout(timer);
       clearInterval(statsTimer);
-      active.set(key, Math.max(0, (active.get(key) || 1) - 1));
+      clearInterval(heartbeat);
+      if (active.get(key) === end) active.delete(key);
       try { upstream?.close(); } catch {}
       try { client.close(); } catch {}
     }
@@ -206,6 +227,8 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
 
         if (msg.setupComplete) {
           ready = true;
+          connectedAt = Date.now();
+          pendingSince = 0;
           if (!wasReady) send(client, { type: "ready", model: a.model });
           else send(client, { type: "reconnected" });
           wasReady = true;
@@ -216,12 +239,14 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
         }
         const sc = msg.serverContent;
         if (sc) {
+          if (sc.modelTurn || sc.outputTranscription || sc.turnComplete) pendingSince = 0;
           for (const part of sc.modelTurn?.parts || []) {
             if (part.inlineData?.data) {
               send(client, { type: "audio", data: part.inlineData.data, sampleRate: 24000 });
             }
           }
           if (sc.inputTranscription?.text) {
+            if (!pendingSince) pendingSince = Date.now();
             send(client, { type: "caption", role: "user", text: sc.inputTranscription.text });
           }
           if (sc.outputTranscription?.text) {
@@ -231,7 +256,12 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
           if (sc.interrupted) send(client, { type: "interrupted" });
           if (sc.turnComplete) send(client, { type: "turn_complete" });
         }
-        // goAway: Google will close soon; the close handler reconnects with the handle.
+        // goAway: Google is about to close the connection. Resume now with the newest handle,
+        // before the close, so the call carries on with a short gap instead of dying.
+        if (msg.goAway && handle && !closed) {
+          send(client, { type: "reconnecting", reason: "server_goaway" });
+          try { ws.close(); } catch {}
+        }
       });
 
       ws.on("error", (e) => console.error("Live upstream error:", e.message));
@@ -246,9 +276,15 @@ function attachLiveServer(httpServer, { systemPrompt = "You are Rairolaxy AI." }
           return connect();
         }
         // Dropped mid-call: resume the same conversation.
-        if (wasReady && handle && reconnects < MAX_RECONNECTS) {
-          reconnects += 1;
-          return connect();
+        if (wasReady && handle) {
+          // Connections that stayed up for a while do not count against the limit.
+          if (connectedAt && Date.now() - connectedAt > STABLE_MS) reconnects = 0;
+          if (reconnects < MAX_RECONNECTS) {
+            reconnects += 1;
+            send(client, { type: "reconnecting", reason: "resume" });
+            const wait = Math.min(3000, 200 * 2 ** (reconnects - 1));
+            return void setTimeout(() => { if (!closed) connect(); }, wait);
+          }
         }
         send(client, { type: "closed" });
         end();

@@ -65,6 +65,7 @@ Rules:
 - Before anything that sends, posts, calls, pays, deletes or buys, use needs_confirmation with a short Hindi/Hinglish reason, and wait for the user's yes.
 - Passwords, OTP, UPI PIN, payments, CAPTCHA, login: use take_over. Never type them.
 - If the screen did not change after your action, try something different. If stuck, take_over.
+- Messaging ANY contact (WhatsApp, Telegram, SMS, Instagram...): open the app, use its search, type the contact NAME exactly as the user said, open the matching chat, type the message, then needs_confirmation before the send button. Never assume one particular person or app version (WhatsApp or WhatsApp Business: use whichever is installed). If several contacts match, take_over and ask which one.
 - When the goal is done, finish{message} with one short friendly Hinglish sentence.`;
 
 // ask(messages, {systemPrompt, maxTokens, tier}) -> { answer }

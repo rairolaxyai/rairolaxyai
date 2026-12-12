@@ -51,7 +51,7 @@ grows, `lastError` says why.
 
 ## Limits
 
-One call per user (`CALL_MAX_PER_USER`), `CALL_MAX_MINUTES` per call (default 30),
+One call per user (`CALL_MAX_PER_USER`), `CALL_MAX_MINUTES` per call (default 240 = 4 hours),
 3 MB per message.
 
 ## App-side work (not in this repo)
@@ -73,3 +73,9 @@ switches apps:
   mic, the socket and the capture keep working while other apps are on screen.
 - Send a frame about once a second (JPEG, ~1024 px wide). Pause frames when the screen is off.
 - Show a clear "sharing screen" indicator and a stop button; the user must always know.
+
+## Long calls (2-4 hours)
+- `CALL_MAX_MINUTES` defaults to 240. Set it in your server env (an old `.env` with 30 will still cut calls at 30 minutes).
+- Google closes the upstream socket about every 10 minutes: on `goAway` (and on any drop) the bridge reconnects with the session-resumption handle; the app gets `{"type":"reconnecting"}` then `{"type":"reconnected"}`. Keep the mic running, do not restart the call.
+- Both sides are pinged every 20 s; a dead phone connection is dropped and a new call from the same user replaces the ghost call.
+- Stall watchdog: if the user spoke and the model stays silent for 15 s, the upstream session is resumed automatically.
