@@ -11,7 +11,14 @@ const authService = require("./services/auth");
 const { rateLimit } = require("./services/ratelimit");
 const { buildWebContext } = require("./services/webcontext");
 const liveService = require("./services/live");
-const { compareModels } = require("./services/modelrank");
+const { compareModels, orderFor } = require("./services/modelrank");
+const { tryInstant } = require("./services/instant");
+const { AnswerCache } = require("./services/cache");
+const answerCache = new AnswerCache();
+const docqa = require("./services/docqa");
+const phoneCommand = require("./services/phoneCommand");
+const { createPhoneRouter } = require("./routes/phone");
+const { createExplainRouter } = require("./routes/explain");
 const {
   detectPersona,
   buildSystemPrompt,
@@ -274,6 +281,13 @@ function makeGeminiContents(messages) {
         parts: [{ text: message.content }]
       });
     }
+    // Optional files (e.g. an official PDF) travel with the message as inlineData.
+    if (Array.isArray(message.attachments)) {
+      const target = contents[contents.length - 1];
+      for (const a of message.attachments) {
+        if (a && a.mime && a.data) target.parts.push({ inlineData: { mimeType: a.mime, data: a.data } });
+      }
+    }
   }
 
   while (contents.length && contents[0].role !== "user") {
@@ -470,7 +484,7 @@ async function askGemini(messages, options = {}) {
 
   const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
   const grounding = Boolean(options.grounding);
-  const models = usableModels(await getAvailableGeminiModels());
+  const models = orderFor(usableModels(await getAvailableGeminiModels()), options.tier || "default");
   const contents = makeGeminiContents(messages);
   const failures = [];
 
@@ -485,7 +499,7 @@ async function askGemini(messages, options = {}) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens))
         },
-        options.maxTokens > 4000 ? 90000 : grounding ? 60000 : 45000
+        options.maxTokens > 4000 ? 90000 : grounding ? 45000 : 30000
       );
 
       const answer = getText(data?.candidates?.[0]?.content?.parts);
@@ -523,7 +537,7 @@ async function askGemini(messages, options = {}) {
 async function streamGemini(messages, options, onToken) {
   const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
   const grounding = Boolean(options.grounding);
-  const models = usableModels(await getAvailableGeminiModels());
+  const models = orderFor(usableModels(await getAvailableGeminiModels()), options.tier || "default");
   const contents = makeGeminiContents(messages);
   let lastError = null;
 
@@ -856,6 +870,8 @@ app.use(
 
 app.use("/api", createExtrasRouter(() => pool, () => databaseReady));
 app.use("/api", researchRoutes);
+app.use(createExplainRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit, timeContext }));
+app.use(createPhoneRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit }));
 
 // ==================================================
 // FRONTEND CAPABILITIES
@@ -917,6 +933,10 @@ app.get("/api/capabilities", (req, res) => {
       conversationSearch: "/api/conversations?q=",
       saveByConversationId: Boolean(pool)
     },
+    instantAnswers: { dateTimeAndMath: true, cache: true },
+    officialPaperQA: { enabled: Boolean(GEMINI_API_KEY), note: "CBSE sample paper question N -> official PDF" },
+    phoneAgent: { plan: "/api/phone/plan", step: "/api/phone/step", chatFlag: 'send {"device":"android"} to /api/chat to get phoneTask' },
+    explain: { endpoint: "/api/explain", levels: ["child", "simple", "normal", "expert"], languageLessons: true },
     webSearchInChat: searxngService.isConfigured(),
     search: {
       enabled: searxngService.isConfigured(),
@@ -1042,6 +1062,10 @@ async function prepareTurn(body = {}, user = null) {
   const userText = last.content;
   const persona = detectPersona(messages, body.profile);
   const depth = detectDepth(last.content, body.depth);
+  // Device commands (call, message, play a song, open an app...) only when the app says it runs on a phone.
+  const onPhone = body.device === "android" || body.device === "phone" || body.phone === true;
+  const phone = onPhone ? phoneCommand.parse(userText) : null;
+  const instant = body.instant === false ? null : tryInstant(userText, { timezone: body.timezone });
 
   // Memory: only for logged-in users, only what they asked to be remembered.
   let memories = [];
@@ -1085,7 +1109,41 @@ async function prepareTurn(body = {}, user = null) {
   let sources = [];
   let grounding = false;
 
-  if (wantFresh) {
+  // "Explain question N of this year's CBSE sample paper": use the official PDF itself.
+  let docReq = null;
+  try { docReq = docqa.detect(last.content, new Date()); } catch { docReq = null; }
+  let docNote = null;
+  if (docReq && GEMINI_API_KEY) {
+    try {
+      const searchFn = searxngService.isConfigured()
+        ? async q => ((await searxngService.search(q, { limit: 8 }))?.results || []).map(r => ({ url: r.url, title: r.title }))
+        : null;
+      const paper = await docqa.findPaper(docReq, { searchFn });
+      messages = [
+        ...messages.slice(0, -1),
+        {
+          role: "user",
+          content: last.content + "\n\n" + docqa.instructionFor(docReq),
+          attachments: [{ mime: "application/pdf", data: paper.buf.toString("base64") }]
+        }
+      ];
+      sources = [{ n: 1, title: "Official CBSE sample paper (PDF)", url: paper.url }];
+      live = "web";
+      docNote = paper.url;
+    } catch (error) {
+      console.error("Official paper lookup failed:", safeError(error));
+      messages = [
+        ...messages.slice(0, -1),
+        {
+          role: "user",
+          content: last.content +
+            "\n\n[SYSTEM NOTE: the official CBSE paper could not be downloaded just now. Do NOT guess the question text. Tell the student honestly you could not open the official PDF, and ask them to send a photo or the question text so you can explain it.]"
+        }
+      ];
+    }
+  }
+
+  if (wantFresh && !docNote) {
     // Present-day sources: SearXNG (if set up) + dated Google News headlines, ranked by year fit.
     try {
       const news = isNews(last.content);
@@ -1150,7 +1208,21 @@ async function prepareTurn(body = {}, user = null) {
       justRemembered
     });
 
+  // Quick questions go to the fastest model; hard or deep ones to the strongest.
+  const hard = depth === "deep" || persona === "coder" || userText.length > 600;
+  const tier = depth === "quick" ? "fast" : hard ? "smart" : "default";
+  const cacheable =
+    !user && !instant && !phone && !wantFresh && !grounding && !memories.length && !pg &&
+    messages.length === 1 && !messages[0].attachments && !docReq;
+  const cacheKey = cacheable
+    ? answerCache.key([userText.trim().toLowerCase(), persona, depth, body.timezone || ""])
+    : null;
+
   return {
+    phone,
+    instant,
+    tier,
+    cacheKey,
     messages,
     persona,
     wantFresh,
@@ -1171,6 +1243,24 @@ async function prepareTurn(body = {}, user = null) {
 
 // Gemini first, NVIDIA as fallback. Returns the raw text (suggestions not yet split).
 async function answerOnce(turn) {
+  if (turn.phone) {
+    const p = turn.phone;
+    const say = p.kind === "clarify" ? p.question : p.kind === "direct" ? p.say : "Theek hai, main phone par ye kaam shuru karta hoon.";
+    return { raw: say, provider: "Phone", model: "command", fallbackUsed: false, sources: [], liveUsed: false };
+  }
+  if (turn.instant) {
+    return { raw: turn.instant.answer, provider: "Instant", model: turn.instant.kind, fallbackUsed: false, sources: [], liveUsed: false };
+  }
+  if (turn.cacheKey) {
+    const hit = answerCache.get(turn.cacheKey);
+    if (hit) return { ...hit, cached: true };
+  }
+  const out = await answerFresh(turn);
+  if (turn.cacheKey && !out.fallbackUsed) answerCache.set(turn.cacheKey, out);
+  return out;
+}
+
+async function answerFresh(turn) {
   const providerErrors = [];
 
   if (GEMINI_API_KEY) {
@@ -1181,7 +1271,8 @@ async function answerOnce(turn) {
         result = await askGemini(turn.messages, {
           systemPrompt: turn.systemPrompt,
           grounding: turn.grounding,
-          maxTokens: turn.maxTokens
+          maxTokens: turn.maxTokens,
+          tier: turn.tier
         });
       } catch (error) {
         if (!turn.grounding) throw error;
@@ -1283,6 +1374,7 @@ app.post("/api/chat", async (req, res) => {
       liveData: out.liveUsed,
       suggestions,
       sources: out.sources,
+      phoneTask: turn.phone || null,
       now: nowInfo(turn.timezone)
     });
   } catch (error) {
@@ -1325,11 +1417,12 @@ app.post("/api/chat/stream", async (req, res) => {
   let sentAny = false;
 
   try {
+    if (turn.phone || turn.instant || (turn.cacheKey && answerCache.get(turn.cacheKey))) throw new Error("shortcut");
     if (!GEMINI_API_KEY) throw new Error("no gemini");
 
     const result = await streamGemini(
       turn.messages,
-      { systemPrompt: turn.systemPrompt, grounding: turn.grounding, maxTokens: turn.maxTokens },
+      { systemPrompt: turn.systemPrompt, grounding: turn.grounding, maxTokens: turn.maxTokens, tier: turn.tier },
       chunk => {
         if (aborted) return;
         const visible = filter.push(chunk);
@@ -1366,6 +1459,7 @@ app.post("/api/chat/stream", async (req, res) => {
           model: out.model,
           suggestions,
           sources: out.sources,
+          phoneTask: turn.phone || null,
           now: nowInfo(turn.timezone)
         });
       } catch {

@@ -24,4 +24,17 @@ function compareModels(a, b) {
   return String(a).localeCompare(String(b));
 }
 
-module.exports = { compareModels, parse };
+// tier: "fast" (lite/flash first), "default" (flash first), "smart" (pro first, then flash)
+function orderFor(models, tier = "default") {
+  const rank = { fast: { 2: 0, 1: 1, 3: 2, 4: 3 }, default: { 1: 0, 2: 1, 3: 2, 4: 3 }, smart: { 3: 0, 1: 1, 2: 2, 4: 3 } }[tier] || { 1: 0, 2: 1, 3: 2, 4: 3 };
+  return [...models].sort((a, b) => {
+    const x = parse(a), y = parse(b);
+    if (rank[x.tier] !== rank[y.tier]) return rank[x.tier] - rank[y.tier];
+    if (x.version !== y.version) return y.version - x.version;
+    if (x.preview !== y.preview) return x.preview - y.preview;
+    if (x.dated !== y.dated) return x.dated - y.dated;
+    return String(a).localeCompare(String(b));
+  });
+}
+
+module.exports = { compareModels, parse, orderFor };

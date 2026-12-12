@@ -31,3 +31,11 @@ and `/api/auth/*` needs the token.
 ## Safety defaults
 Security headers, CORS limited to `FRONTEND_URL` (comma separated), per-user/IP rate limits, JSON errors,
 request IDs, no chat text in logs, graceful shutdown.
+
+
+## Instant answers, official papers, phone agent, explainer
+- Date/time/day and plain arithmetic are answered locally (`provider: "Instant"`), identical stateless questions are cached ~10 min.
+- Model routing: `depth:"quick"` -> fastest (flash-lite first); deep/coder/long -> pro first; otherwise flash first.
+- "CBSE class 10 maths basic sample paper question 3": server downloads the official PDF from cbseacademic.nic.in (current session, then previous), gives the PDF to Gemini, `sources` holds the PDF URL. If the PDF cannot be opened the AI says so instead of guessing.
+- `POST /api/phone/plan`, `POST /api/phone/step`, `GET /api/phone/actions`; `/api/chat` with `"device":"android"` returns `phoneTask`. See `docs/PHONE_AGENT.md`.
+- `POST /api/explain {question, level: child|simple|normal|expert, language: hindi|hinglish|english, image?}` -> `{title, summary, steps:[{say,write,highlight,pause}], quiz, verified}`. Arithmetic is re-checked on the server (`verified`, one automatic repair). "Hindi sikhao"-type questions switch to a slow letters/words lesson.

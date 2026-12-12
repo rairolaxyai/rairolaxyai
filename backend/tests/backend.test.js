@@ -117,3 +117,91 @@ test("news feed parsing", () => {
   assert.strictEqual(item.published.slice(0, 10), "2026-11-09");
   assert.strictEqual(news.topicOf("aaj ki news kya hai"), "");
 });
+
+// ---- instant answers, doc QA, phone agent, explainer ----
+test("instant: date, time and arithmetic answer without AI", () => {
+  const { tryInstant } = require("../services/instant");
+  assert.match(tryInstant("aaj kya date hai", { timezone: "Asia/Kolkata" }).answer, /20\d\d/);
+  assert.match(tryInstant("what time is it").answer, /(am|pm)/i);
+  assert.match(tryInstant("25*4+3").answer, /103/);
+  assert.match(tryInstant("2400 का 15%").answer, /360/);
+  assert.equal(tryInstant("explain photosynthesis"), null);
+  assert.equal(tryInstant("x + 2 = 5"), null);
+});
+
+test("mathcheck: safe calculator", () => {
+  const { evaluate } = require("../services/mathcheck");
+  assert.equal(evaluate("(3+4)*5-2^3"), 27);
+  assert.equal(evaluate("sqrt(144)+9"), 21);
+  assert.throws(() => evaluate("process.exit()"));
+  assert.throws(() => evaluate("1/0"));
+});
+
+test("hedge: first success wins, failure starts the next at once", async () => {
+  const { hedged } = require("../services/hedge");
+  assert.equal(await hedged([() => Promise.reject(new Error("x")), () => Promise.resolve("ok")], { delayMs: 5000 }), "ok");
+  await assert.rejects(hedged([() => Promise.reject(new Error("a"))]));
+});
+
+test("docqa: finds CBSE paper request and official URL", () => {
+  const d = require("../services/docqa");
+  const r = d.detect("cbse class 10 maths basic sample paper question number 3 samjhao", new Date("2026-12-12"));
+  assert.equal(r.number, 3);
+  assert.equal(r.klass, 10);
+  assert.equal(d.candidateUrls(r)[0], "https://cbseacademic.nic.in/web_material/SQP/ClassX_2026_27/MathsBasic-SQP.pdf");
+  const hi = d.detect("सीबीएसई क्लास 10 मैथ बेसिक सैंपल पेपर क्वेश्चन नंबर 3 समझाओ", new Date("2026-12-12"));
+  assert.equal(hi.number, 3);
+  assert.equal(hi.subject.file, "MathsBasic");
+  assert.equal(d.detect("what is photosynthesis"), null);
+});
+
+test("docqa: rejects non-pdf and private hosts", async () => {
+  const d = require("../services/docqa");
+  await assert.rejects(d.downloadPdf("http://127.0.0.1/a.pdf"));
+  await assert.rejects(d.downloadPdf("https://cbseacademic.nic.in/x.pdf", { fetchImpl: async () => ({ ok: true, url: "https://cbseacademic.nic.in/x.pdf", headers: new Map(), arrayBuffer: async () => Buffer.from("<html>") }) }));
+  const pdf = await d.downloadPdf("https://cbseacademic.nic.in/x.pdf", { fetchImpl: async () => ({ ok: true, url: "https://cbseacademic.nic.in/x.pdf", headers: new Map(), arrayBuffer: async () => Buffer.from("%PDF-1.7 hi") }) });
+  assert.ok(pdf.length > 5);
+});
+
+test("phone commands: understands intent, never plays 'wala'", () => {
+  const { parse } = require("../services/phoneCommand");
+  assert.equal(parse("youtube par jao gaana wala play karo").kind, "clarify");
+  const song = parse("youtube par kesariya chalao");
+  assert.match(song.steps[0].uri, /search_query=kesariya/);
+  assert.equal(parse("यूट्यूब पर तुम ही हो गाना चलाओ").steps[0].uri.includes("search_query=%E0%A4%A4"), true);
+  assert.equal(parse("9876543210 ko call karo").steps[0].uri, "tel:9876543210");
+  assert.equal(parse("rahul ko call karo").steps[0].action, "call_contact");
+  assert.equal(parse("claude kholo aur usme message bhejo ki hello").kind, "agent");
+  assert.equal(parse("subah 6 baje alarm lagao").steps[0].hour, 6);
+  assert.equal(parse("aaj ka mausam kaisa hai"), null);
+});
+
+test("phone agent: validates actions, blocks sensitive screens and loops", async () => {
+  const pa = require("../services/phoneAgent");
+  assert.equal(pa.validate({ action: "tap", id: 3 }), null);
+  assert.ok(pa.validate({ action: "open_intent", uri: "file:///etc/passwd" }));
+  assert.ok(pa.validate({ action: "hack" }));
+  const never = async () => { throw new Error("model must not be called"); };
+  const sens = await pa.nextStep({ goal: "login", ui: [{ id: 1, text: "Enter OTP" }] }, never);
+  assert.equal(sens.action.action, "take_over");
+  const hist = Array(3).fill({ action: { action: "tap", id: 1 } });
+  assert.equal((await pa.nextStep({ goal: "x", ui: [], history: hist }, never)).stopped, "loop");
+  const ok = await pa.nextStep({ goal: "open settings", ui: [{ id: 1, text: "Settings", clickable: true }] }, async () => ({ answer: '```json\n{"thought":"tap","action":"tap","id":1}\n```' }));
+  assert.equal(ok.action.id, 1);
+  // invalid first reply -> one retry
+  let n = 0;
+  const retry = await pa.nextStep({ goal: "g", ui: [] }, async () => ({ answer: ++n === 1 ? "nonsense" : '{"action":"back"}' }));
+  assert.equal(retry.action.action, "back");
+});
+
+test("explainer: wrong arithmetic is caught and repaired", async () => {
+  const ex = require("../services/explainer");
+  assert.equal(ex.verify([{ expr: "3*4+2", expected: 14 }, { expr: "2+2", expected: 5 }]).length, 1);
+  let calls = 0;
+  const lesson = (v) => JSON.stringify({ title: "t", summary: "s", steps: [{ say: "a", write: "b" }], checks: [{ expr: "2+2", expected: v }] });
+  const out = await ex.explain({ question: "2+2?", today: "x" }, async () => ({ answer: lesson(++calls === 1 ? 5 : 4), model: "m" }));
+  assert.equal(out.repaired, true);
+  assert.equal(out.verified, true);
+  assert.equal(ex.isLanguageLesson("mujhe hindi sikhao"), true);
+  assert.equal(ex.isLanguageLesson("what is gravity"), false);
+});

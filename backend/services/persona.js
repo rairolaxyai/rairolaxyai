@@ -177,6 +177,12 @@ function buildSystemPrompt({
     lines.push("", "The user just asked you to remember something and it has been saved. Confirm in one short, warm sentence, then continue.");
   }
 
+  lines.push(
+    "",
+    "UNDERSTAND FIRST: work out what the person actually needs, not only the literal words. If a request is vague (for example \"play a song\" with no song), ask ONE short question. " +
+      "Explain anything in the simplest words first (tiny steps, small numbers, everyday examples) and go deeper only if asked. For maths, show each step and double-check every calculation."
+  );
+
   if (needsFresh || live === "available") {
     const yy = String((t.year + 1) % 100).padStart(2, "0");
     lines.push(
