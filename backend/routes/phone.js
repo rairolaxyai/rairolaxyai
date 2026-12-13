@@ -11,7 +11,7 @@ function createPhoneRouter({ ask, rateLimit }) {
   router.post("/api/phone/plan", ...limited, (req, res) => {
     const text = String(req.body?.text || "");
     if (!text.trim()) return res.status(400).json({ success: false, error: "text is required" });
-    const plan = phoneCommand.parse(text);
+    const plan = phoneCommand.parse(text, { now: new Date(), tzOffsetMin: Number.isFinite(Number(req.body?.tzOffsetMin)) ? Number(req.body.tzOffsetMin) : 330 });
     res.json({ success: true, plan });
   });
 

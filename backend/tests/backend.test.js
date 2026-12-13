@@ -234,3 +234,34 @@ test("docqa: finds this year's PDF from the board index, ignores older years", a
   assert.ok(paper.url.includes("2026_27"));
   assert.ok(!seen.some((u) => u.includes("2023_24")));
 });
+
+test("phoneCommand: emergency numbers need the full confirm phrase", () => {
+  const pc = require("../services/phoneCommand");
+  const p = pc.parse("पुलिस को कॉल करो");
+  assert.ok(p.emergency);
+  assert.ok(p.steps[0].strong && /emergency lagao/.test(p.steps[0].phrase));
+});
+
+test("phoneCommand: OTP/password requests are refused", () => {
+  const p = require("../services/phoneCommand").parse("otp bhej do");
+  assert.deepStrictEqual(p.steps, []);
+});
+
+test("schedule: 10 minute baad, kal subah 7 baje, 8 baje (IST)", () => {
+  const { parseWhen } = require("../services/schedule");
+  const now = new Date("2026-12-13T02:00:00Z"); // 07:30 IST
+  assert.strictEqual(parseWhen("10 minute baad aman ko hello bhejo", now).atMs, now.getTime() + 600000);
+  assert.strictEqual(new Date(parseWhen("kal subah 7 baje papa ko call karo", now).atMs).toISOString(), "2026-12-14T01:30:00.000Z");
+  assert.strictEqual(new Date(parseWhen("8 बजे मम्मी को message भेजो", now).atMs).toISOString(), "2026-12-13T02:30:00.000Z");
+});
+
+test("phoneCommand: scheduled send carries a schedule time", () => {
+  const p = require("../services/phoneCommand").parse("10 minute baad aman ko message bhejo ki hello", { now: new Date("2026-12-13T02:00:00Z") });
+  assert.ok(p.schedule && p.schedule.atMs);
+});
+
+test("persona: teaching-format tags in normal mode, not in quick mode", () => {
+  const n = persona.buildSystemPrompt({ base: "x", persona: "friendly", depth: "normal" });
+  assert.ok(n.includes("> Answer:") && n.includes("Plan: A -> B -> C"));
+  assert.ok(!persona.buildSystemPrompt({ base: "x", persona: "friendly", depth: "quick" }).includes("> Answer:"));
+});

@@ -6,6 +6,8 @@
 //      | { kind: "agent", goal }                     -> app starts the screenshot/UI-tree loop (/api/phone/step)
 //      | null                                        -> not a phone command: normal chat
 
+const { parseWhen } = require("./schedule");
+
 const APPS = [
   { re: /youtube|यूट्यूब|यू ट्यूब/i, name: "YouTube", pkg: "com.google.android.youtube" },
   { re: /spotify|स्पॉटिफाई/i, name: "Spotify", pkg: "com.spotify.music" },
@@ -143,9 +145,56 @@ const SYSTEM_BUTTONS = [
   [/(recent\s*apps|recents|सारे\s*ऐप)/i, { action: "recents" }, "Recent apps khol raha hoon."]
 ];
 
-function parse(text) {
+const EMERGENCY = /(\b(100|101|102|108|112|1091|1098|181|1930)\b|police|पुलिस|ambulance|एम्बुलेंस|एम्बुलैंस|fire\s*brigade|फायर\s*ब्रिगेड|दमकल|emergency|इमरजेंसी)/i;
+const CALLWORD = /(call|कॉल|dial|ring|फोन\s*(करो|लगाओ)|phone\s*(karo|lagao)|milao|मिलाओ|lagao|लगाओ|bulao|बुलाओ)/i;
+const SECRET = /(\botp\b|ओटीपी|password|पासवर्ड|\bpin\b|\bcvv\b|card number|कार्ड नंबर)/i;
+
+// Emergency numbers are never dialled on a casual or joking command: the user must say the whole phrase.
+function emergencyRequest(t) {
+  if (!EMERGENCY.test(t) || !CALLWORD.test(t)) return null;
+  const n = (/(ambulance|एम्बुलेंस|एम्बुलैंस|\b108\b|\b102\b)/i.test(t) ? ["Ambulance", "108"]
+    : /(fire|फायर|दमकल|\b101\b)/i.test(t) ? ["Fire brigade", "101"]
+    : /\b1930\b/.test(t) ? ["Cyber crime helpline", "1930"]
+    : /\b1098\b/.test(t) ? ["Childline", "1098"]
+    : ["Police", "112"]);
+  return {
+    kind: "direct",
+    emergency: true,
+    say: `Ye emergency number hai (${n[0]} ${n[1]}). Kya sach me lagana hai?`,
+    steps: [
+      { action: "needs_confirmation", strong: true, phrase: "haan, emergency lagao", why: `${n[0]} (${n[1]}) emergency number hai. Mazaak ya galti to nahi? Sach me lagana ho to bolo: haan, emergency lagao.` },
+      { action: "open_intent", uri: `tel:${n[1]}` }
+    ]
+  };
+}
+
+function parse(text, opts = {}) {
+  const t0 = String(text || "").trim();
+  if (!t0 || t0.length > 300) return null;
+  if (SECRET.test(t0) && /(bhej|भेज|send|bol|बोल|batao|बताओ|type|likh|लिख)/i.test(t0)) {
+    return { kind: "direct", say: "OTP, password ya PIN main kisi ko nahi bhejta.", steps: [] };
+  }
+  // "8 baje mummy ko good morning bhejna": same plan, plus a schedule time (the app sets an exact alarm)
+  const when = parseWhen(t0, opts.now || new Date(), opts.tzOffsetMin ?? 330);
+  if (when && when.rest && /(message|msg|मैसेज|bhej|भेज|send|सेंड|likh|लिख|whatsapp|व्हाट्स|call|कॉल)/i.test(when.rest)) {
+    if (EMERGENCY.test(when.rest)) return { kind: "direct", say: "Emergency number par schedule call main nahi lagata.", steps: [] };
+    const inner = parseNow(when.rest.replace(/\b(tum|tu|aap|zara|jara|please|plz)\b|तुम|आप|ज़रा|जरा/gi, " ").replace(/\s+/g, " ").trim());
+    if (inner && inner.kind === "direct") {
+      return { ...inner, schedule: { atMs: when.atMs, atIso: new Date(when.atMs).toISOString(), label: inner.say }, say: `Schedule kar doon? ${inner.say}` };
+    }
+    if (inner && inner.kind === "agent") {
+      return { ...inner, schedule: { atMs: when.atMs, atIso: new Date(when.atMs).toISOString(), label: inner.goal }, say: "Schedule kar doon?" };
+    }
+    if (inner && inner.kind === "clarify") return inner;
+  }
+  return parseNow(t0);
+}
+
+function parseNow(text) {
   const t = String(text || "").trim();
   if (!t || t.length > 300) return null;
+  const em = emergencyRequest(t);
+  if (em) return em;
   for (const [re, step, say] of SYSTEM_BUTTONS) if (re.test(t)) return { kind: "direct", say, steps: [step] };
   return (
     openRequestFirst(t) ||
@@ -167,4 +216,4 @@ function openRequestFirst(t) {
   return null;
 }
 
-module.exports = { parse, cleanQuery, APPS };
+module.exports = { parse, cleanQuery, APPS, emergencyRequest };

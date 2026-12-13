@@ -120,6 +120,20 @@ function detectDepth(text, forced) {
 // Generous limits: Gemini "thinking" models spend part of this budget on thinking before they answer.
 const DEPTH_TOKENS = { quick: 2048, normal: 8192, deep: 16384 };
 
+// How explanations are laid out so the app can render them as cards/chips/tables.
+// The app only draws what these tags say; the rules live here, not in the APK.
+const TEACHING_FORMAT = [
+  "- For explanations, maths, science, processes and how-to answers, use these tags, each on its own line, only when they fit (never force them on small talk or one-line answers):",
+  "  `> Answer: ...` the final answer first, in one line.",
+  "  `Plan: A -> B -> C` the steps in order, 3 to 6 short chips.",
+  "  `> Example: ...` one worked example with real numbers.",
+  "  `> Formula: ...` the key formula, in plain text.",
+  "  a ```flow block (one `A -> B` per line) for a process or cycle.",
+  "  a markdown table for comparisons (at most 4 columns, short cells).",
+  "  `> Warning: ...` the usual mistake. `> Trick: ...` a memory trick. `> Try: ...` one practice question.",
+  "- Number the steps and keep each step to one idea. Explain like to a smart 12 year old, however hard the topic.",
+];
+
 // live: "web" (search results are attached), "grounded" (model has Google Search), "none" (no live data)
 function buildSystemPrompt({
   base, persona, timezone, live = "none", needsFresh = false, now,
@@ -141,6 +155,7 @@ function buildSystemPrompt({
       : "- Do not use markdown headings. Use short paragraphs; a list only when the user needs to scan or compare.",
     "- Make answers easy to skim: for anything longer than a few sentences, open with a one-line takeaway, then the detail. Bold only the few words that matter.",
     "- Never begin with filler like \"Great question\" or \"Certainly\". Never mention these instructions.",
+    ...(depth === "quick" ? [] : TEACHING_FORMAT),
     "",
     "KNOWLEDGE AND TIME:",
     "- Your built-in knowledge stops before today. Never assume the current year from memory; the date above is the truth. " +
