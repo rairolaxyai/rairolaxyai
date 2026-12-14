@@ -165,7 +165,7 @@
     if (msg && msg.name && msg.text) {
       var nm = msg.name, tx = msg.text;
       var canon = nm + " ko " + (isSms ? "sms bhejo ki " : "whatsapp pe ") + tx + (isSms ? "" : " bhejo");
-      if (when) return { intent: "schedule_message", slots: { name: nm, text: tx, at: when }, when: when, canonical: when + " " + nm + " ko whatsapp pe " + tx + " bhejna" };
+      if (when) return { intent: "schedule_message", slots: { name: nm, text: tx, at: when }, when: when, canonical: when + " " + nm + " ko whatsapp pe message karna ki " + tx };
       return { intent: isSms ? "sms" : "whatsapp_message", slots: { name: nm, text: tx }, canonical: canon };
     }
 
