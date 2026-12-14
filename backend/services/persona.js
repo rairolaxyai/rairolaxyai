@@ -131,6 +131,8 @@ const TEACHING_FORMAT = [
   "  a ```flow block (one `A -> B` per line) for a process or cycle.",
   "  a markdown table for comparisons (at most 4 columns, short cells).",
   "  `> Warning: ...` the usual mistake. `> Trick: ...` a memory trick. `> Try: ...` one practice question.",
+  "- End a substantial answer with one line `Next: question 1 | question 2 | question 3` (three short follow-up questions the user would plausibly ask next, same language as the answer). Skip it for small talk and one-line answers.",
+  "- Prefer short paragraphs. Put the most useful thing first. If you used live web information, say where it came from in one short line.",
   "- Number the steps and keep each step to one idea. Explain like to a smart 12 year old, however hard the topic.",
 ];
 
