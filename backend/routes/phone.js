@@ -1,6 +1,7 @@
 const express = require("express");
 const phoneCommand = require("../services/phoneCommand");
 const phoneAgent = require("../services/phoneAgent");
+const understandSvc = require("../services/understand");
 
 // ask(messages, options) -> { answer }   (Gemini helper from server.js)
 function createPhoneRouter({ ask, rateLimit }) {
@@ -13,6 +14,14 @@ function createPhoneRouter({ ask, rateLimit }) {
     if (!text.trim()) return res.status(400).json({ success: false, error: "text is required" });
     const plan = phoneCommand.parse(text, { now: new Date(), tzOffsetMin: Number.isFinite(Number(req.body?.tzOffsetMin)) ? Number(req.body.tzOffsetMin) : 330 });
     res.json({ success: true, plan });
+  });
+
+  // POST /api/phone/understand { text } -> { intent:{intent,name,text,...,confidence,needsAsk} | null }
+  // Used by the app only when the rule parser (/plan) did not recognise the sentence.
+  router.post("/api/phone/understand", ...limited, async (req, res) => {
+    const out = await understandSvc.understand(req.body?.text, ask);
+    if (out.error) return res.status(400).json({ success: false, error: out.error });
+    res.json({ success: true, ...out });
   });
 
   // POST /api/phone/step { goal, app, ui:[...], screenshot?, history:[{action,result}] }

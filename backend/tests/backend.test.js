@@ -265,3 +265,21 @@ test("persona: teaching-format tags in normal mode, not in quick mode", () => {
   assert.ok(n.includes("> Answer:") && n.includes("Plan: A -> B -> C"));
   assert.ok(!persona.buildSystemPrompt({ base: "x", persona: "friendly", depth: "quick" }).includes("> Answer:"));
 });
+
+test("understand: validates model intents and asks when unsure", async () => {
+  const u = require("../services/understand");
+  const mk = (o) => async () => ({ answer: JSON.stringify(o) });
+  let r = await u.understand("mummy ko late ho jaunga bol do", mk({ intent: "whatsapp_message", name: "mummy", text: "main late ho jaunga", confidence: 0.9 }));
+  assert.strictEqual(r.intent.intent, "whatsapp_message");
+  assert.strictEqual(r.intent.needsAsk, false);
+  r = await u.understand("kuch bhejo", mk({ intent: "whatsapp_message", name: "mummy", text: "", ask: "Kya bhejna hai?", confidence: 0.8 }));
+  assert.strictEqual(r.intent.needsAsk, true);
+  r = await u.understand("x", mk({ intent: "hack_bank", confidence: 1 }));
+  assert.strictEqual(r.intent, null);
+  r = await u.understand("alarm", mk({ intent: "alarm", hour: 30, minute: 0, confidence: 1 }));
+  assert.strictEqual(r.intent, null);
+  r = await u.understand("otp bhejo", async () => { throw new Error("must not call"); });
+  assert.strictEqual(r.intent.intent, "chat");
+  r = await u.understand("x", async () => { throw new Error("down"); });
+  assert.strictEqual(r.intent, null);
+});
