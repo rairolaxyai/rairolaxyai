@@ -7,10 +7,15 @@ const NUMW = { ek: 1, do: 2, teen: 3, char: 4, paanch: 5, panch: 5, saat: 7, aat
 const REL = /(\d+|ek|do|teen|char|paanch|panch|saat|aath|das|एक|दो|तीन|चार|पाँच|पांच|सात|आठ|दस|बीस|पंद्रह|तीस)\s*(minute|min|mins|minutes|मिनट|ghante|ghanta|ghantay|घंटे|घंटा|hour|hours|hr|hrs)\s*(baad|बाद|me|में|mein|later|ke baad|के बाद)/i;
 const ABS = /(?:(kal|कल|aaj|आज|parso|परसों|परसो)\s*)?(?:(subah|सुबह|savere|morning|dopahar|दोपहर|shaam|शाम|evening|raat|रात|night)\s*)?(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(baje|बजे|am|pm|a\.m\.|p\.m\.|o'clock)(?:\s*(subah|सुबह|savere|morning|dopahar|दोपहर|shaam|शाम|evening|raat|रात|night))?/i;
 
+// "mummy ko message karo ki mai 7:50am par aaunga": the time is part of the message, not a schedule.
+const CONTENT_MARK = /(?:^|\s)(ki|kii|ke|कि|के|ki\s+main|bolo|bol\s*do|likho|likh\s*do|लिखो|बोलो|लिख\s*दो|बोल\s*दो)(?=\s)/i;
+function timeIsMessageContent(t, idx) { return idx > 0 && CONTENT_MARK.test(t.slice(0, idx)); }
+
 function parseWhen(text, now = new Date(), tzOffsetMin = 330) {
   const t = String(text || "");
   const nowMs = now.getTime();
   let m = t.match(REL);
+  if (m && timeIsMessageContent(t, m.index)) return null;
   if (m) {
     const v = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMW[m[1].toLowerCase()] || 0;
     if (!v) return null;
@@ -18,7 +23,7 @@ function parseWhen(text, now = new Date(), tzOffsetMin = 330) {
     return { atMs: nowMs + v * (hours ? 3600000 : 60000), rest: t.replace(m[0], " ").replace(/\s+/g, " ").trim() };
   }
   m = t.match(ABS);
-  if (!m) return null;
+  if (!m || timeIsMessageContent(t, m.index)) return null;
   const day = (m[1] || "").toLowerCase();
   const per = (m[2] || m[6] || "").toLowerCase();
   const h = Number(m[3]);

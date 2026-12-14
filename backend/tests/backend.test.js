@@ -283,3 +283,11 @@ test("understand: validates model intents and asks when unsure", async () => {
   r = await u.understand("x", async () => { throw new Error("down"); });
   assert.strictEqual(r.intent, null);
 });
+
+test("schedule: a time inside the message text is not a schedule", () => {
+  const { parseWhen } = require("../services/schedule");
+  const now = new Date("2026-12-14T02:00:00Z");
+  assert.strictEqual(parseWhen("Mummy ko message karo ki mai 7:50am per auga", now), null);
+  assert.strictEqual(parseWhen("mummy ko bolo ki 10 minute baad aata hu", now), null);
+  assert.ok(parseWhen("8 baje mummy ko message karo ki good morning", now));
+});

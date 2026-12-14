@@ -818,6 +818,45 @@ async function inceptionRequest(path, body = null, method = "GET") {
   );
 }
 
+
+const INCEPTION_MODELS = ["mercury-2", "mercury", "mercury-coder"];
+let inceptionGood = "";
+let inceptionListed = false;
+let inceptionModels = INCEPTION_MODELS;
+async function askInceptionChat(messages, systemPrompt = SYSTEM_PROMPT, maxTokens = 2048) {
+  if (!INCEPTION_API_KEY) throw new Error("INCEPTION_API_KEY is not configured.");
+  if (!inceptionListed) {
+    inceptionListed = true;
+    try {
+      const list = await inceptionRequest("/models");
+      const ids = (list?.data || []).map(m => String(m.id || "")).filter(id => /mercury/i.test(id) && !/coder|edit|fim/i.test(id));
+      if (ids.length) inceptionModels = [...ids, ...INCEPTION_MODELS.filter(m => !ids.includes(m))];
+    } catch { /* keep the static list */ }
+  }
+  const order = inceptionGood ? [inceptionGood, ...inceptionModels.filter(m => m !== inceptionGood)] : inceptionModels;
+  let lastError = null;
+  for (const model of order) {
+    if ((modelCooldown.get("inception:" + model) || 0) > Date.now()) continue;
+    try {
+      const data = await inceptionRequest("/chat/completions", {
+        model,
+        messages: [{ role: "system", content: systemPrompt }, ...messages.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") }))],
+        max_tokens: Math.min(maxTokens, 4096),
+        temperature: 0.7
+      }, "POST");
+      const answer = getText(data?.choices?.[0]?.message?.content);
+      if (!answer) throw new Error("Inception returned an empty answer.");
+      inceptionGood = model;
+      return answer;
+    } catch (error) {
+      lastError = error;
+      modelCooldown.set("inception:" + model, Date.now() + cooldownMs(error));
+      console.error(`Inception model failed (${model}):`, safeError(error));
+    }
+  }
+  throw lastError || new Error("Inception failed.");
+}
+
 // ==================================================
 // HEALTH CHECK
 // ==================================================
@@ -1408,6 +1447,25 @@ async function answerFresh(turn) {
       const reason = safeError(error);
       providerErrors.push({ provider: "NVIDIA", error: reason });
       console.error("NVIDIA fallback failed:", reason);
+    }
+  }
+
+  if (INCEPTION_API_KEY) {
+    try {
+      const live = turn.live === "web" ? "web" : "none";
+      const raw = await askInceptionChat(turn.messages, turn.promptFor(live), turn.maxTokens);
+      return {
+        raw,
+        provider: "Inception",
+        model: inceptionGood || "mercury",
+        fallbackUsed: true,
+        sources: turn.sources,
+        liveUsed: live === "web"
+      };
+    } catch (error) {
+      const reason = safeError(error);
+      providerErrors.push({ provider: "Inception", error: reason });
+      console.error("Inception fallback failed:", reason);
     }
   }
 
