@@ -190,6 +190,7 @@ async function requestJson(url, options = {}, timeout = 60000) {
       );
 
       error.status = response.status;
+      try { error.detailsText = JSON.stringify(data?.error?.details || "").slice(0, 3000); } catch { }
       throw error;
     }
 
@@ -348,15 +349,41 @@ let groundingBlockedUntil = 0;
 // Models that just failed are skipped for a while so replies stay fast.
 const modelCooldown = new Map();
 
-function markModelBad(model, error) {
-  const minutes = error?.status === 404 || error?.status === 403 ? 30 : 2;
-  modelCooldown.set(model, Date.now() + minutes * 60 * 1000);
+// How long a failed model should be skipped. Free-tier day quotas (the usual cause of slow answers)
+// are skipped until they reset instead of being retried on every request.
+function cooldownMs(error) {
+  const status = error?.status;
+  const text = `${error?.message || ""} ${error?.detailsText || ""}`;
+  if (status === 404 || status === 403 || status === 410) return 30 * 60 * 1000;
+  if (status === 429 || /quota|rate.?limit|resource.?exhausted/i.test(text)) {
+    const delay = text.match(/"retryDelay":"(\d+(?:\.\d+)?)s"/);
+    if (delay) return Math.min(20 * 3600 * 1000, Number(delay[1]) * 1000 + 5000);
+    const human = text.match(/retry in\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i);
+    if (human && (human[1] || human[2] || human[3])) {
+      return Math.min(20 * 3600 * 1000, ((+human[1] || 0) * 3600 + (+human[2] || 0) * 60 + (+human[3] || 0)) * 1000 + 5000);
+    }
+    if (/PerDay|per day|limit: 0/i.test(text)) return 6 * 3600 * 1000;
+    return 90 * 1000;
+  }
+  return 2 * 60 * 1000;
 }
 
+function markModelBad(model, error) {
+  modelCooldown.set(model, Date.now() + cooldownMs(error));
+}
+
+// Never fall back to "try every model" when all are cooling down: that is what made answers take 30+ seconds.
 function usableModels(models) {
   const now = Date.now();
   const ok = models.filter(m => (modelCooldown.get(m) || 0) < now);
-  return ok.length ? ok : models;
+  if (ok.length) return ok;
+  return [...models].sort((a, b) => (modelCooldown.get(a) || 0) - (modelCooldown.get(b) || 0)).slice(0, 2);
+}
+
+const lastGoodModel = new Map(); // tier -> model that answered last
+function preferLastGood(models, tier) {
+  const g = lastGoodModel.get(tier);
+  return g && models.includes(g) ? [g, ...models.filter(m => m !== g)] : models;
 }
 
 async function getAvailableGeminiModels(forceRefresh = false) {
@@ -465,12 +492,17 @@ function groundingSources(data) {
   return out;
 }
 
-function geminiBody(contents, systemPrompt, grounding, maxTokens = 3072) {
+const thinkRejected = new Set(); // models that returned 400 for thinkingConfig: never send it again
+function geminiBody(contents, systemPrompt, grounding, maxTokens = 3072, model = "", tier = "default") {
   const body = {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
     generationConfig: { temperature: 0.8, maxOutputTokens: maxTokens }
   };
+  // Fast tier on flash models: do not let the model "think" for 10+ seconds on a simple command.
+  if (tier === "fast" && /flash/i.test(model) && !/pro/i.test(model) && !thinkRejected.has(model)) {
+    body.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
 
   // Google Search grounding: lets Gemini fetch live information itself.
   if (grounding) body.tools = [{ google_search: {} }];
@@ -485,7 +517,8 @@ async function askGemini(messages, options = {}) {
 
   const systemPrompt = options.systemPrompt || SYSTEM_PROMPT;
   const grounding = Boolean(options.grounding);
-  const models = orderFor(usableModels(await getAvailableGeminiModels()), options.tier || "default");
+  const tier = options.tier || "default";
+  const models = preferLastGood(orderFor(usableModels(await getAvailableGeminiModels()), tier), tier);
   const contents = makeGeminiContents(messages);
   const failures = [];
 
@@ -498,10 +531,21 @@ async function askGemini(messages, options = {}) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens))
+          body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens, model, tier))
         },
         options.maxTokens > 4000 ? 90000 : grounding ? 45000 : 30000
-      );
+      ).catch(async (err) => {
+        // A model that does not accept thinkingConfig: remember it and retry the same model once, plainly.
+        if (err?.status === 400 && /thinking/i.test(`${err.message} ${err.detailsText || ""}`) && !thinkRejected.has(model)) {
+          thinkRejected.add(model);
+          return requestJson(
+            `${GEMINI_URL}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+            { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(geminiBody(contents, systemPrompt, grounding, options.maxTokens, model, tier)) },
+            options.maxTokens > 4000 ? 90000 : grounding ? 45000 : 30000
+          );
+        }
+        throw err;
+      });
 
       const answer = getText(data?.candidates?.[0]?.content?.parts);
 
@@ -510,13 +554,14 @@ async function askGemini(messages, options = {}) {
       }
 
       console.log("Gemini success:", model);
+      if (!grounding) lastGoodModel.set(tier, model);
 
       return { answer, model, sources: groundingSources(data) };
     } catch (error) {
       const reason = safeError(error);
       console.error(`Gemini model failed (${model}):`, reason);
       // A rejected search tool says nothing about the model itself.
-      if (!grounding) markModelBad(model, error);
+      if (!grounding || cooldownMs(error) > 5 * 60 * 1000) markModelBad(model, error);
       failures.push({ model, error: reason });
 
       // Do not burn through every model on a bad key or quota problem.
@@ -613,45 +658,52 @@ async function streamGemini(messages, options, onToken) {
 // ==================================================
 // NVIDIA FALLBACK
 // ==================================================
+const NVIDIA_FALLBACK_MODELS = [
+  NVIDIA_MODEL,
+  "meta/llama-3.3-70b-instruct",
+  "nvidia/llama-3.3-nemotron-super-49b-v1",
+  "meta/llama-3.1-70b-instruct"
+].filter((m, i, a) => m && a.indexOf(m) === i);
+let nvidiaGood = "";
+
 async function askNvidia(messages, systemPrompt = SYSTEM_PROMPT, maxTokens = 2048) {
   if (!NVIDIA_API_KEY) {
     throw new Error("NVIDIA_API_KEY is not configured.");
   }
 
-  const data = await requestJson(
-    NVIDIA_URL,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${NVIDIA_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: NVIDIA_MODEL,
-        messages: [
-          {
-            role: "system",
-            content: systemPrompt
-          },
-          ...messages
-        ],
-        temperature: 0.7,
-        max_tokens: Math.min(maxTokens, 4096),
-        stream: false
-      })
-    },
-    90000
-  );
+  const order = nvidiaGood ? [nvidiaGood, ...NVIDIA_FALLBACK_MODELS.filter(m => m !== nvidiaGood)] : NVIDIA_FALLBACK_MODELS;
+  let lastError = null;
 
-  const answer = getText(
-    data?.choices?.[0]?.message?.content
-  );
-
-  if (!answer) {
-    throw new Error("NVIDIA returned an empty answer.");
+  for (const model of order) {
+    if ((modelCooldown.get("nvidia:" + model) || 0) > Date.now()) continue;
+    try {
+      const data = await requestJson(
+        NVIDIA_URL,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${NVIDIA_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "system", content: systemPrompt }, ...messages],
+            temperature: 0.7,
+            max_tokens: Math.min(maxTokens, 4096),
+            stream: false
+          })
+        },
+        45000
+      );
+      const answer = getText(data?.choices?.[0]?.message?.content);
+      if (!answer) throw new Error("NVIDIA returned an empty answer.");
+      nvidiaGood = model;
+      return answer;
+    } catch (error) {
+      lastError = error;
+      modelCooldown.set("nvidia:" + model, Date.now() + cooldownMs(error));
+      console.error(`NVIDIA model failed (${model}):`, safeError(error));
+    }
   }
 
-  return answer;
+  throw lastError || new Error("NVIDIA failed.");
 }
 
 // ==================================================
