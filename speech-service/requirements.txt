@@ -1,0 +1,11 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+faster-whisper==1.1.1
+fasttext-wheel==0.9.2
+numpy<2
+# only needed when INDIC_TRANSLATE=1 (adds ~2 GB):
+# torch==2.5.1
+# transformers==4.46.3
+# sentencepiece
+# git+https://github.com/VarunGumma/IndicTransToolkit.git

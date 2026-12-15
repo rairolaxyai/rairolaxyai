@@ -2,6 +2,7 @@ const express = require("express");
 const phoneCommand = require("../services/phoneCommand");
 const phoneAgent = require("../services/phoneAgent");
 const understandSvc = require("../services/understand");
+const speech = require("../services/speechClient");
 
 // ask(messages, options) -> { answer }   (Gemini helper from server.js)
 function createPhoneRouter({ ask, rateLimit }) {
@@ -22,6 +23,19 @@ function createPhoneRouter({ ask, rateLimit }) {
     const out = await understandSvc.understand(req.body?.text, ask);
     if (out.error) return res.status(400).json({ success: false, error: out.error });
     res.json({ success: true, ...out });
+  });
+
+  // POST /api/speech/transcribe  (raw audio body, e.g. audio/webm or audio/wav; ?lang=hi optional)
+  // Whisper -> text -> the same understanding pipeline. Needs SPEECH_SERVICE_URL (the Python service); otherwise 503.
+  router.post("/api/speech/transcribe", ...limited, express.raw({ type: () => true, limit: "12mb" }), async (req, res) => {
+    if (!speech.configured()) return res.status(503).json({ success: false, error: "speech service not configured" });
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ success: false, error: "audio body is required" });
+    const ext = /wav/.test(req.get("content-type") || "") ? "wav" : /mp4|m4a|aac/.test(req.get("content-type") || "") ? "m4a" : /ogg/.test(req.get("content-type") || "") ? "ogg" : "webm";
+    const tr = await speech.transcribe(buf, "audio." + ext, /^[a-z]{2,3}$/.test(req.query.lang || "") ? req.query.lang : undefined);
+    if (!tr || !tr.text) return res.status(502).json({ success: false, error: "could not transcribe" });
+    const out = req.query.understand === "0" ? {} : await understandSvc.understand(tr.text, ask);
+    res.json({ success: true, text: tr.text, lang: tr.lang, p: tr.p, sec: tr.sec, intent: out.intent || null, source: out.source });
   });
 
   // POST /api/phone/step { goal, app, ui:[...], screenshot?, history:[{action,result}] }

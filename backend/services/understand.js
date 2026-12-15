@@ -2,6 +2,7 @@
 // One short model call -> a validated intent. The app only runs what comes back; it never trusts free text.
 const { extractJson } = require("./phoneAgent");
 const fewshot = require("./fewshot");
+const speechDefault = require("./speechClient");
 let rules = null; try { rules = require("../shared/intent"); } catch { }
 
 const INTENTS = {
@@ -59,10 +60,32 @@ async function understand(text, ask, opts = {}) {
       if (v) { v.needsAsk = ["whatsapp_message", "sms"].includes(v.intent) && !v.text; return { intent: v, source: "rules" }; }
     }
   }
+  // 1b) optional speech service: fastText finds the language; for Indian languages AI4Bharat IndicTrans2 gives an English
+  //     version that the (accurate) English rules can read. Names and message text stay in the user's own language.
+  const sp = opts.speech || speechDefault;
+  let langHint = "";
+  if (sp && sp.configured && sp.configured() && !opts.noSpeech) {
+    const L = await sp.detectLang(t);
+    if (L && L.lang) {
+      langHint = `Detected language: ${L.lang} (confidence ${L.p}).`;
+      if (sp.INDIC && sp.INDIC.has(L.lang) && (L.lang !== "hi" || /[\u0900-\u097F]/.test(t))) {
+        const tr = await sp.translateToEnglish(t, L.lang);
+        if (tr && tr.text) {
+          langHint += ` Machine English translation: "${tr.text}".`;
+          const r2 = rules && rules.read(tr.text);
+          if (r2 && ["open_app", "alarm", "timer", "play_youtube", "browse"].includes(r2.intent) && INTENTS[r2.intent]) {
+            const v2 = validate(Object.assign({ intent: r2.intent, confidence: 0.85 }, r2.slots || {}));
+            if (v2) return { intent: v2, source: "translate", lang: L.lang };
+          }
+        }
+      }
+    }
+  }
   // 2) otherwise the model, shown the most similar labelled examples (any language)
   let out;
   const ex = opts.noFewshot ? "" : fewshot.block(t);
-  const sys = ex ? SYSTEM + "\n\nSimilar labelled examples (follow their style; the command above may be in another language):\n" + ex : SYSTEM;
+  let sys = ex ? SYSTEM + "\n\nSimilar labelled examples (follow their style; the command above may be in another language):\n" + ex : SYSTEM;
+  if (langHint) sys += "\n\n" + langHint;
   try {
     out = await ask([{ role: "user", content: t }], { systemPrompt: sys, maxTokens: 220, tier: "fast" });
   } catch { return { intent: null, reason: "model_unavailable" }; }
