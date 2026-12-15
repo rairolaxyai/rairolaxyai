@@ -271,10 +271,26 @@
   var ORDRE = "(pehli|pehla|pehle|first|1st|पहली|पहला|पहले|dusri|dusra|doosri|doosra|dusre|second|2nd|दूसरी|दूसरा|दूसरे|teesri|teesra|third|3rd|तीसरी|तीसरा|chauthi|chautha|fourth|4th|चौथी|चौथा|paanchvi|panchvi|paanchva|fifth|5th|पांचवी|पाँचवी|पांचवा|छठी|sixth|6th|last|aakhri|आखिरी|सेकंड|सैकंड|सेकेंड|थर्ड|फर्स्ट|फ़र्स्ट|फोर्थ|फिफ्थ)";
   function readStep(input) {
     var s = stripFill(clean(String(input || ""))).replace(/^(?:ab|abhi|ab ke|ab to|अब|फिर|phir|fir|uske baad|उसके बाद|ok|ji|जी)\s+/i, "").replace(/\s+(?:ji|जी)$/i, "").trim();
-    if (!s || s.length > 120) return null;
+    if (!s || s.length > 180) return null;
     var m, low = s.toLowerCase();
     var s0 = clean(String(input || "")).replace(/^(?:ab|abhi|ab ke|ab to|अब|फिर|phir|fir|uske baad|उसके बाद|ok|ji|जी)\s+/i, "").trim();   // keeps words like "hello" that are message text
     var PLAY = "(?:play|प्ले|chalao|चलाओ|kholo|खोलो|lagao|लगाओ|laga do|लगा दो|chala do|चला दो|dikhao|दिखाओ|open|khol do|खोल दो|sunao|सुनाओ|bajao|बजाओ)";
+    // "ye second wali jo Shahrukh Khan ka trailer ki video chal rahi hai us par tap karo" -> Nth video (+ words of its title)
+    var TAPV = "(?:tap|taap|टैप|click|क्लिक|dabao|dabana|दबाओ|दबाना|chalao|chala do|play|प्ले|kholo|khol do|open|खोलो|चलाओ|चला दो|select|चुनो|चुन लो|lagao|लगाओ)";
+    if (new RegExp("(?:^|\\s)" + ORDRE + "(?=\\s|$)", "i").test(s) && /(video|वीडियो|reel|trailer|ट्रेलर|song|गाना|gaana|result|रिजल्ट)/i.test(s) && new RegExp(TAPV + "(?:\\s+(?:karo|kar do|kijiye|करो|कर दो|कीजिए|do|दो))?\\s*$", "i").test(s) && !/^(?:search|सर्च)/i.test(s)) {
+      var om2 = new RegExp("(?:^|\\s)" + ORDRE + "(?=\\s|$)", "i").exec(s), w2 = om2[1].toLowerCase();
+      var STOPW = {}; ("wali wala vali वाली वाला ye yeh is us uspar par pe पर पे ko को ki ka ke की का के ho hai है रही rahi chal चल video वीडियो videos trailer ट्रेलर result रिजल्ट song गाना reel jo जो upar ऊपर screen स्क्रीन me में mein aur और karo kar do करो कर दो tap taap टैप click क्लिक dabao दबाओ chalao चलाओ play प्ले kholo खोलो open select chala khol lagao लगाओ चला रहा raha रहा उस us").split(/\s+/).forEach(function (x) { STOPW[x] = 1; });
+      for (var ok2 in ORD) STOPW[ok2] = 1;
+      var after = s.split(/\s+(?:jo|जो)\s+/i); var tw = (after.length > 1 ? after.slice(1).join(" ") : s).split(/\s+/).filter(function (x) { return x && !STOPW[x.toLowerCase()]; });
+      var title = tw.join(" ").trim();
+      var sl2 = { n: ORD[w2] || ORD[om2[1]] || 1 }; if (title && tw.length <= 6 && title.length >= 3) sl2.text = title;
+      return { intent: "ui_step", op: "nth_video", slots: sl2, needs: "video" };
+    }
+    // "King trailer par tap karo" / "Settings ko dabao" -> tap the thing with those words
+    if ((m = new RegExp("^(.{2,60}?)\\s+(?:(?:par|pe|पर|पे|ko|को|on)\\s+)?" + TAPV + "(?:\\s+(?:karo|kar do|kijiye|करो|कर दो|कीजिए|do|दो))?$", "i").exec(s)) && !/^(?:play|प्ले|gaana|गाना|video|वीडियो|song)\b/i.test(m[1]) && !/\b(?:whatsapp|व्हाट्सएप|message|मैसेज|call|कॉल)\b/i.test(m[1]) && /(?:tap|taap|टैप|click|क्लिक|dabao|दबाओ|dabana|दबाना)/i.test(s)) {
+      var tx = m[1].replace(/\s+(?:par|pe|पर|पे|ko|को|on)$/i, "").trim();
+      if (tx.split(/\s+/).length <= 7) return { intent: "ui_step", op: "tap", slots: { text: tx }, needs: "screen" };
+    }
     // 2nd video / video number 3
     if ((m = new RegExp("^" + ORDRE + "\\s*(?:wali|wala|vali|waali|वाली|वाला|ki|ka|की|का)?\\s*(?:video|वीडियो|song|गाना|gaana|reel|short)(?:\\s+" + PLAY + ")?(?:\\s+(?:karo|करो|kar do|कर दो))?$", "i").exec(s)) || (m = new RegExp("^(?:" + PLAY + "\\s+)?(?:" + ORDRE + ")\\s*(?:wali|wala|vali|waali|वाली|वाला)?\\s*(?:video|वीडियो|song|गाना)\\s*" + PLAY + "?(?:\\s+(?:karo|करो|kar do|कर दो))?$", "i").exec(s)))
       { var w = m[1].toLowerCase(); return { intent: "ui_step", op: "nth_video", slots: { n: ORD[w] || ORD[m[1]] || 1 }, needs: "video" }; }

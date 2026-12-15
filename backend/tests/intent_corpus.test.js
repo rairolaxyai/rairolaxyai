@@ -39,3 +39,14 @@ test("in-app steps and chains", () => {
   assert.equal(readSteps("mummy ko call karo, phir papa ko call karo"), null);      // calls are never chained silently
   assert.equal(readSteps("kal milte hain, theek hai"), null);
 });
+
+test("on-screen tap sentences: Nth video with a title, and tap by words", () => {
+  const { readStep } = require("../shared/intent");
+  const a = readStep("ye second wali jo shahrukh khan ka trailer ki video chal rahi hai us par tap karo");
+  assert.strictEqual(a.op, "nth_video"); assert.strictEqual(a.slots.n, 2);
+  const b = readStep("ये सेकंड वाली जो शाहरुख खान का ट्रेलर की वीडियो चल रही है उस पर टैप करो");
+  assert.strictEqual(b.op, "nth_video"); assert.strictEqual(b.slots.n, 2);
+  assert.strictEqual(readStep("King ka trailer par tap karo").op, "tap");
+  assert.strictEqual(readStep("तीसरी वीडियो पर क्लिक करो").slots.n, 3);
+  assert.strictEqual(readStep("username me abc dalo").op, "fill");
+});
