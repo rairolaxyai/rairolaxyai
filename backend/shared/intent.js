@@ -285,6 +285,20 @@
     // type text into the open chat
     s = s0;
     if ((m = /^(?:(?:ye|yeh|is|ise|इसे|ये|यह)\s+)?(?:message|msg|मैसेज)?\s*(?:likho|likh do|likh|type karo|type kar do|टाइप करो|लिखो|लिख दो)\s*[:\-]?\s*(.+)$/i.exec(s)) || (m = /^(?:message|msg|मैसेज)\s*[:\-]\s*(.+)$/i.exec(s))) { var tt = cleanText(m[1]); if (tt) return { intent: "ui_step", op: "write", slots: { text: tt }, needs: "chat" }; }
+    // fill a named field: "username me abc dalo", "password mein xyz daal do", "email field me a@b.com likho"
+    if ((m = /^(user\s*name|username|यूजर\s*नेम|यूज़र\s*नेम|नाम|name|email|ईमेल|e-?mail|password|पासवर्ड|pass|mobile|phone|number|नंबर|otp)\s*(?:field|box|में|me|mein)?\s*(?:me|mein|में)?\s+(.+?)\s+(?:dalo|daalo|daal do|dal do|daal|dalna|डालो|डाल दो|डाल|likho|likh do|लिखो|लिख दो|bharo|bhar do|भरो|भर दो|type karo|टाइप करो|enter karo|dedo|de do|दे दो)$/i.exec(s)) && !/^(?:otp)$/i.test(m[1]))
+      return { intent: "ui_step", op: "fill", slots: { field: m[1].replace(/\s+/g, "").toLowerCase().replace(/^यू[जज़]र?नेम$|^username$/, "username"), text: m[2].replace(/\s+(?:at the rate|at)\s+/ig, "@").trim() }, needs: "form" };
+    // buttons and navigation on screen
+    if (/^(?:log\s*in|login|sign\s*in|लॉग\s*इन|लॉगिन|साइन\s*इन)(?:\s+(?:button|बटन))?(?:\s+(?:karo|kar do|dabao|dabado|press karo|click karo|करो|कर दो|दबाओ))?$/i.test(s)) return { intent: "ui_step", op: "tap", slots: { text: "Log in" }, needs: "form" };
+    if (/^(?:log\s*out|logout|sign\s*out|lock\s*out|lockout|लॉग\s*आउट|लॉगआउट|लॉक\s*आउट|साइन\s*आउट)(?:\s+(?:karo|kar do|kardo|करो|कर दो))?$/i.test(s)) return { intent: "ui_step", op: "tap", slots: { text: "Log out" }, needs: "form" };
+    if ((m = /^(?:settings|सेटिंग्स?|सेटिंग)\s*(?:me|mein|में|pe|par|पर)\s*(?:jao|chalo|jaao|जाओ|चलो)$/i.exec(s))) return { intent: "ui_step", op: "tap", slots: { text: "Settings" }, needs: "app" };
+    if (/^(?:screen|स्क्रीन|phone|फोन|फ़ोन)\s*(?:ko\s*)?(?:lock|लॉक)\s*(?:karo|kar do|kardo|करो|कर दो)?$|^(?:lock|लॉक)\s*(?:karo|kar do|kardo|करो|कर दो)$/i.test(s)) return { intent: "ui_step", op: "lock", slots: {}, needs: "any" };
+    if (/^(?:home|होम)\s*(?:pe|par|पर)?\s*(?:jao|chalo|जाओ|चलो|karo|करो)?$/i.test(s)) return { intent: "ui_step", op: "home", slots: {}, needs: "any" };
+    // "instagram pe jao" / "browser pe jao" / "browser me jao"
+    if ((m = /^(.+?)\s+(?:pe|par|me|mein|में|पर|पे)\s+(?:jao|chalo|jaao|ja|जाओ|चलो|जा)$/i.exec(s)) && m[1].split(/\s+/).length <= 3 && !/^(?:youtube|instagram)?\s*(?:video|reel)/i.test(m[1])) {
+      var ap = m[1].trim(); if (/^(?:browser|ब्राउज़र|ब्राउजर|chrome|क्रोम)$/i.test(ap)) return { intent: "open_app", slots: { app: "chrome" }, canonical: "chrome kholo" };
+      return { intent: "open_app", slots: { app: ap }, canonical: ap + " kholo" };
+    }
     if ((m = /^(.+?)\s+(?:likho|likh do|type karo|लिखो|लिख दो|टाइप करो)$/i.exec(s)) && m[1].split(/\s+/).length <= 14 && !/\s(?:ko|को)\s/.test(s)) return { intent: "ui_step", op: "write", slots: { text: cleanText(m[1].replace(/^(?:ye|yeh|ये|यह)\s+/i, "")) }, needs: "chat" };
     return null;
   }
