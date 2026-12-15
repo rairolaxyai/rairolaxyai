@@ -13,7 +13,10 @@ class MemoryStore {
     this.facts = new Map(); this.sessions = new Map(); this.load();
   }
   load() { try { for (const f of JSON.parse(fs.readFileSync(this.file, "utf8"))) this.facts.set(f.id, f); } catch { /* none yet */ } }
-  save() { try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); const tmp = this.file + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify([...this.facts.values()])); fs.renameSync(tmp, this.file); } catch (e) { console.error("memory save failed:", e.message); } }
+  snapshot() { return [...this.facts.values()]; }
+  restore(rows) { for (const t of rows) { if (t.status === "running") t.status = "pending"; this.facts.set(t.id, t); } }
+  save() {
+    if (this.onSave) try { this.onSave(); } catch { /* mirror errors are logged by the adapter */ } try { fs.mkdirSync(path.dirname(this.file), { recursive: true }); const tmp = this.file + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, JSON.stringify([...this.facts.values()])); fs.renameSync(tmp, this.file); } catch (e) { console.error("memory save failed:", e.message); } }
 
   // ---- session memory (RAM only, expires) ----
   session(userId, sid) { const k = userId + ":" + (sid || "default"); let s = this.sessions.get(k); if (!s) { s = { turns: [], touched: this.now(), pending: null }; this.sessions.set(k, s); } s.touched = this.now(); return s; }
@@ -41,9 +44,9 @@ class MemoryStore {
   remove(userId, id) { const f = this.facts.get(id); if (!f || f.userId !== userId) return false; this.facts.delete(id); this.save(); return true; }
   clear(userId) { let n = 0; for (const [id, f] of this.facts) if (f.userId === userId) { this.facts.delete(id); n++; } if (n) this.save(); return n; }
   // contextual retrieval: approved facts ranked by token overlap with the question
-  retrieve(userId, query, k = 4) {
+  retrieve(userId, query, k = 4, extra = []) {
     const q = new Set(toks(query)); if (!q.size) return [];
-    return this.list(userId, "approved").map(f => { const ft = toks(f.text); let hit = 0; for (const w of ft) if (q.has(w)) hit++; return { f, s: hit / Math.sqrt(ft.length || 1) }; }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, k).map(x => x.f);
+    return this.list(userId, "approved").concat(extra).map(f => { const ft = toks(f.text); let hit = 0; for (const w of ft) if (q.has(w)) hit++; return { f, s: hit / Math.sqrt(ft.length || 1) }; }).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, k).map(x => x.f);
   }
 }
 module.exports = { MemoryStore };

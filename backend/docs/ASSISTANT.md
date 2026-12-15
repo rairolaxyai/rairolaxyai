@@ -21,6 +21,12 @@ All endpoints are under `/api/assistant`. Identity = logged-in user, else a stab
 6. Model answer: `modelRouter` picks tier (fast/default/smart), live-search grounding and token budget; session history + approved memories are added; tokens stream; optional second-pass verification for smart answers (`verify:true` or `ASSISTANT_VERIFY=1`).
 Fallback models, cooldowns and the Gemini -> NVIDIA -> Inception chain already live in `server.js`.
 
+## Identity
+Anonymous devices call `POST /api/assistant/register` once and keep `deviceId` + `secret` (only a hash is stored). Every call sends `x-device-id` and `x-device-secret`; a guessed id is rejected (401). Logged-in users use their token.
+
+## State
+With `DATABASE_URL` set, tasks, memory and devices are mirrored to Postgres (table `rx_state`) and reloaded at start, so redeploys no longer reset them. Without it they use files (below). Old pg "remember that..." memories are also used when answering for logged-in users.
+
 ## State files
 `DATA_DIR/tasks.json`, `DATA_DIR/memory.json` (default `backend/data/`). On Render **free** the disk is wiped on redeploy: attach a persistent disk and set `DATA_DIR`, or the tasks/memory reset.
 

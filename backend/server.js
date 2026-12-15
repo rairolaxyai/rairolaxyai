@@ -977,11 +977,20 @@ app.post("/api/browse", rateLimit({ windowMs: 60000, max: 30 }), async (req, res
 app.use(createExplainRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit, timeContext }));
 app.use(createPhoneRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit }));
 // Assistant: orchestrator, model router, tasks/scheduler, memory, metrics (see docs/ASSISTANT.md)
-app.use(createAssistantRouter({
+const assistantRouter = createAssistantRouter({
   ask: (messages, options) => askGemini(messages, options),
   stream: (messages, options, onToken) => streamGemini(messages, options, onToken),
-  rateLimit
-}));
+  rateLimit,
+  // logged-in users: the older "remember that..." memories in Postgres are used too
+  extraFacts: async uid => (databaseReady && uid.startsWith("u:")) ? (await memoryService.listMemories(pool, uid.slice(2), 50)).map(r => ({ text: r.fact, id: "pg" + r.id })) : []
+});
+app.use(assistantRouter);
+let assistantPgTries = 0;
+(function attachAssistantDb() {
+  if (!process.env.DATABASE_URL || assistantPgTries++ > 30) return;
+  if (!databaseReady || !pool) return setTimeout(attachAssistantDb, 5000).unref();
+  assistantRouter.usePostgres(pool).then(() => console.log("Assistant state is stored in Postgres."), e => { console.error("Assistant Postgres attach failed:", e.message); });
+})();
 
 // ==================================================
 // FRONTEND CAPABILITIES

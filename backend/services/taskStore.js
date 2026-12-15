@@ -13,7 +13,10 @@ class TaskStore {
   load() {
     try { for (const t of JSON.parse(fs.readFileSync(this.file, "utf8"))) { if (t.status === "running") t.status = "pending"; this.tasks.set(t.id, t); } } catch { /* first start */ }
   }
+  snapshot() { return [...this.tasks.values()]; }
+  restore(rows) { for (const t of rows) { if (t.status === "running") t.status = "pending"; this.tasks.set(t.id, t); } }
   save() {
+    if (this.onSave) try { this.onSave(); } catch { /* mirror errors are logged by the adapter */ }
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = this.file + "." + process.pid + ".tmp";

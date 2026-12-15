@@ -167,13 +167,16 @@ test("routes: users are isolated, SSE and JSON both work, metrics need a token",
   Module._load = function (req, ...a) { if (req === "express") return { Router: () => { const r = {}; for (const m of ["get", "post", "patch", "delete"]) r[m] = (p, ...h) => { routes[m.toUpperCase() + " " + p] = h; }; return r; } }; return orig.call(this, req, ...a); };
   delete require.cache[require.resolve("../routes/assistant")];
   const { createAssistantRouter } = require("../routes/assistant"); Module._load = orig;
-  const rg = rig(); const router = createAssistantRouter({ ask: async () => ({ answer: "hello there", model: "x" }), stream: null, memory: rg.memory, tasks: rg.tasks, metrics: rg.metrics, startWorker: false });
+  const rg = rig(); const { DeviceStore } = require("../services/deviceStore"); const router = createAssistantRouter({ ask: async () => ({ answer: "hello there", model: "x" }), stream: null, memory: rg.memory, tasks: rg.tasks, metrics: rg.metrics, devices: new DeviceStore({ file: tmp("d.json") }), startWorker: false });
   const call = async (key, req) => { let status = 200, body, written = ""; const res = { status(s) { status = s; return this; }, json(b) { body = b; return this; }, writeHead() {}, write(s) { written += s; }, end() {} };
     const h = routes[key]; let i = 0; const rq = Object.assign({ headers: {}, body: {}, params: {}, on() {} }, req); const next = async () => { const f = h[i++]; if (!f) return; await f(rq, res, next); }; await next(); return { status, body, written }; };
-  assert.equal((await call("POST /api/assistant", { body: { text: "hi" } })).status, 400);                       // no identity
-  const A = { headers: { "x-device-id": "device-AAAAAAAA" } }, B = { headers: { "x-device-id": "device-BBBBBBBB" } };
+  assert.equal((await call("POST /api/assistant", { body: { text: "hi" } })).status, 401);                       // no identity
+  const ra = (await call("POST /api/assistant/register", {})).body, rb = (await call("POST /api/assistant/register", {})).body;
+  assert.equal((await call("POST /api/assistant", { headers: { "x-device-id": ra.deviceId, "x-device-secret": "wrong" }, body: { text: "hi" } })).status, 401);   // guessed/stolen id is useless
+  assert.equal((await call("POST /api/assistant", { headers: { "x-device-id": ra.deviceId }, body: { text: "hi" } })).status, 401);
+  const A = { headers: { "x-device-id": ra.deviceId, "x-device-secret": ra.secret } }, B = { headers: { "x-device-id": rb.deviceId, "x-device-secret": rb.secret } };
   const j = await call("POST /api/assistant", Object.assign({ body: { text: "hello dost kaise ho" } }, A)); assert.equal(j.body.text, "hello there");
-  const sse = await call("POST /api/assistant", { headers: { "x-device-id": "device-AAAAAAAA", accept: "text/event-stream" }, body: { text: "hello dost kaise ho" } });
+  const sse = await call("POST /api/assistant", { headers: { "x-device-id": ra.deviceId, "x-device-secret": ra.secret, accept: "text/event-stream" }, body: { text: "hello dost kaise ho" } });
   assert.match(sse.written, /"type":"token"/); assert.match(sse.written, /"type":"done"/);
   await call("POST /api/assistant/memory", Object.assign({ body: { text: "mujhe chai pasand hai" } }, A));
   assert.equal((await call("GET /api/assistant/memory", A)).body.facts.length, 1); assert.equal((await call("GET /api/assistant/memory", B)).body.facts.length, 0);
@@ -182,4 +185,41 @@ test("routes: users are isolated, SSE and JSON both work, metrics need a token",
   assert.equal((await call("GET /api/assistant/tasks", B)).body.tasks.length, 0);
   assert.equal((await call("GET /api/assistant/metrics", {})).status, 404);
   process.env.METRICS_TOKEN = "tok"; assert.equal((await call("GET /api/assistant/metrics", { headers: { authorization: "Bearer tok" } })).body.success, true); delete process.env.METRICS_TOKEN;
+});
+
+// ---------- Postgres persistence (fake pool that behaves like a one-table database) ----------
+function fakePool() { const rows = new Map(); return { rows, async query(sql, p) { if (/^CREATE/.test(sql)) return { rows: [] }; if (/^SELECT/.test(sql)) return { rows: rows.has(p[0]) ? [{ data: rows.get(p[0]) }] : [] }; if (/^INSERT/.test(sql)) { rows.set(p[0], JSON.parse(p[1])); return { rows: [] }; } throw new Error("unexpected sql " + sql); } }; }
+test("postgres mirror: tasks, memory and devices survive losing the local disk", async () => {
+  const pg = require("../services/pgState"), { DeviceStore } = require("../services/deviceStore"), pool = fakePool();
+  const t1 = new TaskStore({ file: tmp("a.json") }), m1 = new MemoryStore({ file: tmp("a.json") }), d1 = new DeviceStore({ file: tmp("a.json") });
+  await pg.attach(t1, pool, "tasks"); await pg.attach(m1, pool, "memory"); await pg.attach(d1, pool, "devices");
+  const task = t1.add({ userId: "u", kind: "reminder", title: "x", delayMs: 60000 }); m1.add("u", "mujhe chai pasand hai"); const dev = d1.register();
+  await new Promise(r => setTimeout(r, 20));
+  // new server, brand-new empty disk, same database
+  const t2 = new TaskStore({ file: tmp("b.json") }), m2 = new MemoryStore({ file: tmp("b.json") }), d2 = new DeviceStore({ file: tmp("b.json") });
+  await pg.attach(t2, pool, "tasks"); await pg.attach(m2, pool, "memory"); await pg.attach(d2, pool, "devices");
+  assert.equal(t2.get(task.id).title, "x"); assert.equal(m2.list("u").length, 1); assert.equal(d2.verify(dev.deviceId, dev.secret), true); assert.equal(d2.verify(dev.deviceId, "nope"), false);
+});
+test("orchestrator: old Postgres memories (extraFacts) are used in answers", async () => {
+  const rg = rig(); const seen = [];
+  const o = createOrchestrator({ ask: async m => { seen.push(m.at(-1).content); return { answer: "ok", model: "m" }; }, stream: null, memory: rg.memory, tasks: rg.tasks, metrics: rg.metrics, env: ENV, extraFacts: async () => [{ text: "meri beti ka naam Aarohi hai" }] });
+  await o.handle({ userId: "u:1", text: "meri beti ka naam kya hai batao" }, () => {});
+  assert.match(seen[0], /Aarohi/);
+});
+test("load: 300 concurrent requests through the orchestrator finish fast and cleanly", async () => {
+  const rg = rig(); const o = createOrchestrator({ ask: async () => { await new Promise(r => setTimeout(r, 5)); return { answer: "ok", model: "m" }; }, stream: null, memory: rg.memory, tasks: rg.tasks, metrics: rg.metrics, env: ENV });
+  const t0 = Date.now(); const res = await Promise.all(Array.from({ length: 300 }, (_, i) => o.handle({ userId: "u" + (i % 30), sessionId: "s" + i, text: i % 3 ? "namaste dost kaise ho aaj" : "12*(3+4)" }, () => {})));
+  assert.equal(res.filter(r => r.kind === "error").length, 0); assert.ok(Date.now() - t0 < 3000, "took " + (Date.now() - t0));
+  const lat = rg.metrics.snapshot().latencyMs.total; console.log("# load 300 req: total ms", Date.now() - t0, "p95", lat.p95);
+});
+
+test("explain route: identical question is answered from cache, not regenerated", async () => {
+  let handler; const orig = Module._load;
+  Module._load = function (req, ...a) { if (req === "express") return { Router: () => ({ post: (p, ...h) => { handler = h[h.length - 1]; } }) }; if (req.endsWith("services/explainer")) return { explain: async () => { calls++; return { title: "t", steps: [] }; } }; return orig.call(this, req, ...a); };
+  let calls = 0; delete require.cache[require.resolve("../routes/explain")];
+  const { createExplainRouter } = require("../routes/explain"); Module._load = orig;
+  createExplainRouter({ ask: async () => ({}), rateLimit: null, timeContext: () => ({ date: "d" }) });
+  const mk = () => { let body; return { res: { json: b => { body = b; }, status() { return this; } }, get: () => body }; };
+  const a = mk(); await handler({ body: { question: "Newton ka doosra niyam" } }, a.res); const b = mk(); await handler({ body: { question: "newton ka doosra niyam " } }, b.res);
+  assert.equal(calls, 1); assert.equal(b.get().cached, true);
 });

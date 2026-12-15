@@ -46,7 +46,7 @@ function toAction(r) {
   return null;
 }
 
-function createOrchestrator({ ask, stream, memory, tasks, metrics, env = process.env, now = () => Date.now() }) {
+function createOrchestrator({ ask, stream, memory, tasks, metrics, extraFacts, env = process.env, now = () => Date.now() }) {
   async function answerWithModel(ctx, emit) {
     const r = route({ text: ctx.text, hasImage: ctx.hasImage, voice: ctx.voice, forceTier: ctx.forceTier }, env);
     emit({ type: "meta", route: r });
@@ -54,7 +54,8 @@ function createOrchestrator({ ask, stream, memory, tasks, metrics, env = process
       const msg = `माफ़ कीजिए, ${r.unsupported.replace("_", " ")} अभी इस सर्वर पर चालू नहीं है (कोई मॉडल सेट नहीं है)।`;
       emit({ type: "token", text: msg }); metrics.inc("unsupported." + r.unsupported); return { text: msg, route: r };
     }
-    const mems = memory.retrieve(ctx.userId, ctx.text);
+    let extra = []; if (extraFacts) { try { extra = (await extraFacts(ctx.userId)) || []; } catch { metrics.inc("memory.extra_failed"); } }
+    const mems = memory.retrieve(ctx.userId, ctx.text, 4, extra);
     const hist = memory.history(ctx.userId, ctx.sid);
     let content = ctx.text;
     if (mems.length) content += `\n\n[What the user asked me to remember: ${mems.map(m => m.text).join(" | ")}]`;

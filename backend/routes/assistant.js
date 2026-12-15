@@ -4,6 +4,8 @@ const { MemoryStore } = require("../services/memoryStore");
 const { Metrics } = require("../services/metrics");
 const { createOrchestrator } = require("../services/orchestrator");
 const { capabilities } = require("../services/modelRouter");
+const { DeviceStore } = require("../services/deviceStore");
+const pgState = require("../services/pgState");
 
 // deps: { ask(messages, opts)->{answer,model,sources}, stream(messages, opts, onToken)->{model,sources}, rateLimit, tasks?, memory?, metrics? }
 function createAssistantRouter(deps) {
@@ -11,7 +13,10 @@ function createAssistantRouter(deps) {
   const metrics = deps.metrics || new Metrics();
   const memory = deps.memory || new MemoryStore();
   const tasks = deps.tasks || new TaskStore();
-  const orch = createOrchestrator({ ask: deps.ask, stream: deps.stream, memory, tasks, metrics });
+  const devices = deps.devices || new DeviceStore();
+  const orch = createOrchestrator({ ask: deps.ask, stream: deps.stream, memory, tasks, metrics, extraFacts: deps.extraFacts });
+  // Optional Postgres mirror: call router.usePostgres(pool) once the database is ready.
+  const usePostgres = async pool => { await pgState.attach(tasks, pool, "tasks"); await pgState.attach(memory, pool, "memory"); await pgState.attach(devices, pool, "devices"); };
   const lim = deps.rateLimit ? [deps.rateLimit({ windowMs: 60000, max: 90, name: "assistant" })] : [];
 
   // background jobs: research runs outside the conversation pipeline
@@ -22,13 +27,15 @@ function createAssistantRouter(deps) {
   if (deps.startWorker !== false) tasks.start();
   const sweeper = setInterval(() => memory.sweep(), 10 * 60000); sweeper.unref();
 
-  // A user is the logged-in account, else a stable device id sent by the app. Never the shared "anonymous".
+  // A user is the logged-in account, else a registered device that proves it with its secret. Never a guessable id.
   function who(req) {
     if (req.user && req.user.id) return "u:" + req.user.id;
-    const d = String(req.headers["x-device-id"] || req.body?.deviceId || "").replace(/[^\w-]/g, "").slice(0, 64);
-    return d.length >= 8 ? "d:" + d : null;
+    const id = String(req.headers["x-device-id"] || "").replace(/[^\w-]/g, "").slice(0, 64), secret = String(req.headers["x-device-secret"] || "");
+    return id && devices.verify(id, secret) ? "d:" + id : null;
   }
-  const needUser = (req, res, next) => { const u = who(req); if (!u) return res.status(400).json({ success: false, error: "login or send a device id (x-device-id, 8+ chars)" }); req.uid = u; return next(); };
+  const needUser = (req, res, next) => { const u = who(req); if (!u) return res.status(401).json({ success: false, error: "login, or register this device first (POST /api/assistant/register) and send x-device-id + x-device-secret" }); req.uid = u; return next(); };
+  const regLimit = deps.rateLimit ? [deps.rateLimit({ windowMs: 3600000, max: 20, name: "assistant-register" })] : [];
+  router.post("/api/assistant/register", ...regLimit, (req, res) => { try { res.json(Object.assign({ success: true }, devices.register())); } catch (e) { res.status(503).json({ success: false, error: e.message }); } });
 
   router.get("/api/assistant/capabilities", (req, res) => res.json({ success: true, capabilities: capabilities() }));
 
@@ -72,7 +79,7 @@ function createAssistantRouter(deps) {
     if (!tok || req.headers.authorization !== "Bearer " + tok) return res.status(404).json({ success: false, error: "Not found" });
     res.json({ success: true, metrics: metrics.snapshot(), tasks: tasks.stats() });
   });
-  router._parts = { tasks, memory, metrics, orch };
+  router.usePostgres = usePostgres; router._parts = { tasks, memory, metrics, orch, devices };
   return router;
 }
 module.exports = { createAssistantRouter };
