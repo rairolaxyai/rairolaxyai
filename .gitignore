@@ -4,3 +4,4 @@ data/tasks.json
 data/memory.json
 node_modules/
 .env
+backend/data/intent_corpus_large.jsonl

@@ -21,3 +21,21 @@ test("play-song phrasings seen in real use", () => {
   assert.equal(q("play tum hi ho on youtube"), "play_youtube:tum hi ho");
   assert.equal(read("mummy ko call karo").intent, "phone_call");
 });
+
+test("held-out hand-written sentences", () => {
+  const rows = require("../data/heldout_intents.json"); let ok = 0;
+  for (const [t, want] of rows) { const g = read(t); if ((g ? g.intent : "chat") === want) ok++; }
+  assert.ok(ok / rows.length >= 0.95, "held-out " + ok + "/" + rows.length);
+});
+test("in-app steps and chains", () => {
+  const { readStep, readSteps } = require("../shared/intent");
+  assert.deepEqual(readStep("second video play karo").slots, { n: 2 });
+  assert.equal(readStep("दूसरी वीडियो चलाओ").op, "nth_video");
+  assert.equal(readStep("mummy ko search karo").slots.text, "mummy");
+  assert.equal(readStep("hello kaise ho likho").slots.text, "hello kaise ho");
+  assert.equal(readStep("send kar do").op, "send");
+  const c = readSteps("whatsapp business kholo, mummy ko search karo, pehli chat kholo, likho main aa raha hoon, phir send karo");
+  assert.deepEqual(c.map(x => x.intent === "ui_step" ? x.op : x.slots.app), ["whatsapp business", "search", "pick", "write", "send"]);
+  assert.equal(readSteps("mummy ko call karo, phir papa ko call karo"), null);      // calls are never chained silently
+  assert.equal(readSteps("kal milte hain, theek hai"), null);
+});

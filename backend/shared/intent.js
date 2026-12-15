@@ -22,6 +22,7 @@
   var WORDS_NUM = { ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10, gyarah: 11, barah: 12, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10, "पंद्रह": 15, "बीस": 20, "तीस": 30 };
 
   var APPS = [
+    [/(?:^|\s)(whatsapp\s*business|whatsapp\s*b|व्हाट्सएप\s*बिजनेस|व्हाट्सऐप\s*बिजनेस|व्हाट्सएप\s*बिज़नेस|वॉट्सऐप\s*बिजनेस)(?=\s|$)/i, "whatsapp business"],
     [/(?:^|\s)(instagram|insta|इंस्टाग्राम|इंस्टा)(?=\s|$)/i, "instagram"], [/(?:^|\s)(whatsapp|whats app|व्हाट्सएप|वॉट्सऐप|व्हाट्सऐप)(?=\s|$)/i, "whatsapp"],
     [/(?:^|\s)(youtube|यूट्यूब|यूट्यूब)(?=\s|$)/i, "youtube"], [/(?:^|\s)(facebook|fb|फेसबुक)(?=\s|$)/i, "facebook"], [/(?:^|\s)(camera|कैमरा)(?=\s|$)/i, "camera"],
     [/(?:^|\s)(gallery|गैलरी)(?=\s|$)/i, "gallery"], [/(?:^|\s)(calculator|कैलकुलेटर)(?=\s|$)/i, "calculator"], [/(?:^|\s)(chrome|क्रोम)(?=\s|$)/i, "chrome"],
@@ -40,7 +41,7 @@
   var SMS_RE = /(?:^|\s)(sms|एसएमएस)(?=\s|$)/i;
 
   function clean(s) {
-    s = String(s || "").replace(/\bwhats?a+p+\b/gi, "whatsapp").replace(/\b(?:mesage|messge|massage|mesg)\b/gi, "message").replace(/[“”"‘’`]/g, " ").replace(/[,;!?।|]+/g, " ").replace(/\s+/g, " ").trim();
+    s = String(s || "").replace(/\btel\b/gi, "tell").replace(/\bwhats?a+p+\b/gi, "whatsapp").replace(/\b(?:mesage|messge|massage|mesg)\b/gi, "message").replace(/[“”"‘’`]/g, " ").replace(/[,;!?।|]+/g, " ").replace(/\s+/g, " ").trim();
     return s;
   }
   function stripFill(s) {
@@ -71,7 +72,7 @@
   }
   function cleanText(t) {
     t = String(t || "").replace(END_FILL, "").trim();
-    t = t.replace(/\s+(?:whatsapp|व्हाट्सएप)\s+(?:pe|par|पर|पे|se|से)$/i, "").replace(/\s+(?:on whatsapp|whatsapp pe|whatsapp par)$/i, "").trim();
+    t = t.replace(/\s+(?:sms|एसएमएस)$/i, "").replace(/\s+(?:whatsapp|व्हाट्सएप)\s+(?:pe|par|पर|पे|se|से)$/i, "").replace(/\s+(?:on whatsapp|whatsapp pe|whatsapp par)$/i, "").trim();
     return t;
   }
 
@@ -82,7 +83,7 @@
     // English: send T to N on whatsapp / message N that T / text N T / tell N T / whatsapp N and say T
     if ((m = /^send\s+(.+?)\s+to\s+(.+?)(?:\s+on\s+whatsapp)?$/i.exec(s))) return { name: cleanName(m[2]), text: cleanText(m[1]) };
     if ((m = /^(?:message|msg|whatsapp)\s+(.+?)\s+(?:that|and say|saying|ki)\s+(.+)$/i.exec(s))) return { name: cleanName(m[1]), text: cleanText(m[2]) };
-    if ((m = /^whatsapp\s+(?!(?:app|pe|par|se|khol|kholo|open|chalao|chalu)\b)(\S+)\s+(?!(?:app|kholo)\b)(.+)$/i.exec(s)) && !/\bcall\b/i.test(s)) return { name: cleanName(m[1]), text: cleanText(m[2]) };
+    if ((m = /^whatsapp\s+(?!(?:app|pe|par|se|khol|kholo|open|chalao|chalu|start|launch|shuru|on|business)\b)(\S+)\s+(?!(?:app|kholo)\b)(.+)$/i.exec(s)) && !/\bcall\b/i.test(s)) return { name: cleanName(m[1]), text: cleanText(m[2]) };
     if ((m = /^(?:sms|एसएमएस)\s+(\S+)\s+(.+)$/i.exec(s))) return { name: cleanName(m[1]), text: cleanText(m[2]) };
     if ((m = /^(?:text|tell)\s+(\S+(?:\s+(?:ji|jee))?)\s+(.+?)(?:\s+on\s+whatsapp)?$/i.exec(s))) return { name: cleanName(m[1]), text: cleanText(m[2]) };
     // Hinglish/Hindi:  N ko ... ki T  |  N ko ... T SENDV
@@ -90,10 +91,11 @@
     if (ko) {
       var name = ko[1], rest = ko[2];
       var mk = new RegExp("^(?:(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप)\\s+(?:pe|par|पर|पे)\\s+)?(?:(?:whatsapp|व्हाट्सएप)\\s*|(?:message|msg|मैसेज|text|sms|एसएमएस)\\s*)?" + DO + "?\\s*" + KI + "\\s+(.+)$", "i").exec(rest);
-      if (/^(?:message|msg|मैसेज|text|whatsapp|व्हाट्सएप|sms|एसएमएस)\s/i.test(rest) && (m = new RegExp("^(?:message|msg|मैसेज|text|whatsapp|व्हाट्सएप|sms|एसएमएस)\\s+" + DO + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
+      if (/^(?:message|msg|मैसेज|text|whatsapp|व्हाट्सएप|sms|एसएमएस)\s/i.test(rest) && (m = new RegExp("^(?:message|msg|मैसेज|text|whatsapp|व्हाट्सएप|sms|एसएमएस)\\s+" + "(?:" + DO + "|" + SENDV + ")\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^(?:whatsapp|व्हाट्सएप)\\s+" + DO + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^(?:message|msg|मैसेज|text|sms|एसएमएस|whatsapp|व्हाट्सएप)\\s+" + DO + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^(?:text|msg|message|मैसेज)\\s+" + DO + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
+      if ((m = new RegExp("^(?:likh do|likh dena|likhna|likho|bhej do|bhej dena|bhejo|लिख दो|लिख देना|लिखो|भेज दो|भेजो)\\s+(.+)$", "i").exec(rest)) && !/^(?:ki|कि)\\s/i.test(rest.replace(/^\\S+\\s+\\S*\\s*/, "")) ) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^" + TELLV + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^(?:sms|एसएमएस)\\s+" + SENDV + "\\s+" + KI + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
       if ((m = new RegExp("^(?:sms|एसएमएस)\\s+" + SENDV + "\\s+(.+)$", "i").exec(rest))) return { name: cleanName(name), text: cleanText(m[1]) };
@@ -110,6 +112,7 @@
 
   function readCall(s) {
     var m;
+    s = s.replace(/^(?:whatsapp|व्हाट्सएप)\s+(?:se|से|pe|par|पर|पे)\s+/i, "");
     if ((m = /^(?:video\s+call|whatsapp\s+call|call|phone|dial)\s+(.+)$/i.exec(s)) && !/\s(?:ko|को)\s/i.test(s)) return { name: cleanName(m[1]) };
     if ((m = /^(.+?)\s+(?:ko|को)\s+(?:(?:whatsapp|व्हाट्सएप)\s+(?:pe|par|se|से|पर|पे)\s+)?(?:(?:whatsapp|व्हाट्सएप|video|वीडियो)\s+)?(?:call|कॉल|phone|फोन|dial)(?:\s+.*)?$/i.exec(s))) return { name: cleanName(m[1]) };
     if ((m = /^(?:whatsapp|व्हाट्सएप)\s+(?:se|से)\s+(.+?)\s+(?:ko|को)\s+(?:video\s+|वीडियो\s+)?(?:call|कॉल|phone|फोन)/i.exec(s))) return { name: cleanName(m[1]) };
@@ -136,8 +139,10 @@
   function read(input) {
     var orig = String(input || "").trim();
     if (!orig || orig.length > 300) return null;
-    var s = stripFill(clean(orig));
+    var s = stripFill(clean(orig.replace(/[०-९]/g, function (d) { return "०१२३४५६७८९".indexOf(d); })));
     if (!s) return null;
+    // questions / advice about something are conversation, not commands
+    if (/(?:\bkya hai|क्या है|\bkaun hai|कौन है|\bkya hota hai|क्या होता है|\bkaise (?:kaam|bante|banate|karte)|कैसे (?:काम|बनाते|करते))\s*\??$/i.test(s) || (/(?:\bkya|क्या|chahiye|चाहिए)\s*\??$/i.test(s) && !/(?:bhej|likh|bol|bata|send|भेज|लिख|बोल|बता|karo|kar do|करो|कर दो|lagao|लगाओ|chalao|चलाओ)/i.test(s))) return null;
     var low = pad(s.toLowerCase());
 
     // 1. secrets are never sent
@@ -152,8 +157,15 @@
     // 3. schedule: a clock/relative time + something to do
     var tm = findTime(s);
     var core = s, when = null;
-    var koPos = s.search(/\s(?:ko|को|to)\s/i), future = /(?:bhejna|भेजना|karna|करना|likhna|लिखना|lagana|लगाना|bolna|बोलना|batana|बताना)\s*(?:whatsapp\s*(?:pe|par)|व्हाट्सएप\s*(?:पर|पे))?$/i.test(tm ? tm.rest.replace(END_FILL, "") : "");
-    if (tm && !(tm.index < koPos || koPos < 0 || tm.kind === "rel" || future || /(?:\bat\b|\bremind)/i.test(s))) tm = null;
+    var koM = /\s(?:ko|को|to)\s/i.exec(s), koPos = koM ? koM.index : -1;
+    if (tm) {
+      var sched;
+      if (tm.kind === "rel" || /(?:\bat|\bin|\bafter|\bremind\w*)\s*$/i.test(s.slice(0, tm.index)) || tm.index === 0) sched = true;
+      else if (koPos < 0 || /^\s(?:to)\s$/i.test(koM[0])) sched = false;
+      else if (tm.index < koPos) sched = true;                                    // "kal 7 baje mummy ko ..."
+      else sched = s.slice(koPos + koM[0].length, tm.index).trim() === "";         // "mummy ko kal 7 baje ..." ; a time after other words belongs to the text
+      if (!sched) tm = null;
+    }
     if (tm && /(?:message|msg|मैसेज|bhej|भेज|send|likh|लिख|whatsapp|व्हाट्सएप|call|कॉल|phone|फोन|bol|बोल|bata|बता|text|sms|एसएमएस)/i.test(tm.rest) && !/(?:alarm|अलार्म|timer|टाइमर|jaga|जगा)/i.test(tm.rest)) {
       when = tm.text; core = stripFill(tm.rest);
     }
@@ -184,9 +196,10 @@
     }
 
     // 6. alarm / timer
-    var a = /(?:alarm|अलार्म)/i.test(lowc), t = /(?:timer|टाइमर)/i.test(lowc), wake = /(?:jaga|जगा)/i.test(lowc);
+    var a = /(?:alarm|अलार्म)/i.test(lowc), t = /(?:timer|टाइमर)/i.test(lowc), wake = /(?:jaga|जगा|utha|उठा)/i.test(lowc);
     if (a || wake) {
       var am = ABS_RE.exec(core);
+      if (!am) { var hm2 = /(?:(subah|सुबह|savere|dopahar|दोपहर|shaam|शाम|raat|रात)\s*)?(\d{1,2})\s*[:.]\s*(\d{2})/i.exec(core); if (hm2) am = [hm2[0], null, hm2[1], hm2[2], hm2[3], ""]; if (hm2) am = [hm2[0], null, hm2[1] || "", hm2[2], hm2[3], ""]; }
       if (am) { var hm = hourFromMatch(am); return { intent: "alarm", slots: hm, canonical: two(hm.hour) + ":" + two(hm.minute) + " baje ka alarm laga do" }; }
     }
     if (t) {
@@ -211,6 +224,8 @@
     if ((pm = /^play\s+(.+?)\s+on\s+youtube$/i.exec(core))) return (function (q) { q = genericSong(q); return { intent: "play_youtube", slots: { query: q }, canonical: "youtube pe " + q + " chalao" }; })(pm[1].trim().replace(/\s+(?:search karo|search kar|सर्च करो)\s+(?:aur|और)$/i, ""));
     if ((pm = /^(?:youtube|यूट्यूब)\s+(?:par|पर|pe|पे)\s+(.+?)\s+(?:search karo|search kar|सर्च करो)\s+(?:aur|और)\s+(?:chalao|चलाओ)$/i.exec(core))) return (function (q) { q = genericSong(q); return { intent: "play_youtube", slots: { query: q }, canonical: "youtube pe " + q + " chalao" }; })(pm[1].trim().replace(/\s+(?:search karo|search kar|सर्च करो)\s+(?:aur|और)$/i, ""));
     if ((pm = new RegExp("^(.+?)\\s+(?:ka\\s+gaana|का\\s+गाना)\\s+" + PLAYV + "$", "i").exec(core))) return (function (q) { q = genericSong(q); return { intent: "play_youtube", slots: { query: q }, canonical: "youtube pe " + q + " chalao" }; })(pm[1].trim().replace(/\s+(?:search karo|search kar|सर्च करो)\s+(?:aur|और)$/i, ""));
+    function isApp(q) { var lq = pad(q.toLowerCase()); for (var z = 0; z < APPS.length; z++) if (APPS[z][0].test(lq)) return true; return false; }
+    if ((pm = new RegExp("^(.+?)\\s+" + PLAYV + "$", "i").exec(core)) && !isApp(pm[1]) && !/^(?:mujhe|mujhko|hume|humein|meri|mera|mere|apna|मुझे|मुझको|हमें|मेरी|मेरा)(?:\s|$)/i.test(pm[1]) && !/(?:joke|chutkula|kahani|story|shayari|poem|चुटकुला|कहानी|शायरी|कविता)/i.test(pm[1]) && !CALLV_RE.test(lowc) && !/(?:ko|को)\\s/.test(pm[1]) && pm[1].split(/\\s+/).length <= 8 && pm[1].length > 1) return { intent: "play_youtube", slots: { query: genericSong(pm[1].trim()) }, canonical: "youtube pe " + genericSong(pm[1].trim()) + " chalao" };
     if ((pm = new RegExp("^(.+?)\\s+" + PLAYV + "$", "i").exec(core)) && /(?:gaane|gaana|bhajan|song|songs|aarti|chalisa|गाने|गाना|भजन|आरती|चालीसा|केसरिया|kesariya|tum hi ho|तुम ही हो|lofi|लोफी|shape of you|trending)/i.test(pm[1])) return (function (q) { q = genericSong(q); return { intent: "play_youtube", slots: { query: q }, canonical: "youtube pe " + q + " chalao" }; })(pm[1].trim().replace(/\s+(?:search karo|search kar|सर्च करो)\s+(?:aur|और)$/i, ""));
 
     // 8. browse / search
@@ -227,7 +242,7 @@
     }
 
     // 9. open an app
-    var OPENV = "(?:kholo|khol do|khol dena|khol|open karo|open kar do|open|chalu karo|chalu kar do|start karo|launch karo|launch|chalao|shuru karo|खोलो|खोल दो|खोल देना|चालू करो|चलाओ|शुरू करो|ओपन करो|le chalo)";
+    var OPENV = "(?:kholo|khol do|khol dena|khol|on karo|on kar do|on|ऑन करो|ऑन कर दो|open karo|open kar do|open|chalu karo|chalu kar do|start karo|launch karo|launch|chalao|shuru karo|खोलो|खोल दो|खोल देना|चालू करो|चलाओ|शुरू करो|ओपन करो|le chalo)";
     var om;
     if ((om = new RegExp("^(?:open|launch)\\s+(.+)$", "i").exec(core)) || (om = new RegExp("^(.+?)\\s+(?:app\\s+|ऐप\\s+)?" + OPENV + "$", "i").exec(core)) || (om = /^(.+?)\s+pe\s+le\s+chalo$/i.exec(core))) {
       var app = om[1].replace(/\s+(?:app|ऐप)$/i, "").trim();
@@ -237,5 +252,56 @@
     return null;
   }
 
-  return { read: read, findTime: findTime, version: 1 };
+
+  /* ---- steps inside an app that is already on screen ("second video play karo", "mummy ko search karo", "send") ---- */
+  var ORD = { pehli: 1, pehla: 1, pehle: 1, first: 1, "1st": 1, "पहली": 1, "पहला": 1, "पहले": 1, dusri: 2, dusra: 2, doosri: 2, doosra: 2, dusre: 2, second: 2, "2nd": 2, "दूसरी": 2, "दूसरा": 2, "दूसरे": 2, teesri: 3, teesra: 3, third: 3, "3rd": 3, "तीसरी": 3, "तीसरा": 3, chauthi: 4, chautha: 4, fourth: 4, "4th": 4, "चौथी": 4, "चौथा": 4, paanchvi: 5, panchvi: 5, paanchva: 5, fifth: 5, "5th": 5, "पांचवी": 5, "पाँचवी": 5, "पांचवा": 5, "छठी": 6, sixth: 6, "6th": 6, "सेकंड": 2, "सैकंड": 2, "सेकेंड": 2, "थर्ड": 3, "फर्स्ट": 1, "फ़र्स्ट": 1, "फोर्थ": 4, "फिफ्थ": 5, last: -1, aakhri: -1, "आखिरी": -1 };
+  var ORDRE = "(pehli|pehla|pehle|first|1st|पहली|पहला|पहले|dusri|dusra|doosri|doosra|dusre|second|2nd|दूसरी|दूसरा|दूसरे|teesri|teesra|third|3rd|तीसरी|तीसरा|chauthi|chautha|fourth|4th|चौथी|चौथा|paanchvi|panchvi|paanchva|fifth|5th|पांचवी|पाँचवी|पांचवा|छठी|sixth|6th|last|aakhri|आखिरी|सेकंड|सैकंड|सेकेंड|थर्ड|फर्स्ट|फ़र्स्ट|फोर्थ|फिफ्थ)";
+  function readStep(input) {
+    var s = stripFill(clean(String(input || ""))).replace(/^(?:ab|abhi|ab ke|ab to|अब|फिर|phir|fir|uske baad|उसके बाद|ok|ji|जी)\s+/i, "").replace(/\s+(?:ji|जी)$/i, "").trim();
+    if (!s || s.length > 120) return null;
+    var m, low = s.toLowerCase();
+    var s0 = clean(String(input || "")).replace(/^(?:ab|abhi|ab ke|ab to|अब|फिर|phir|fir|uske baad|उसके बाद|ok|ji|जी)\s+/i, "").trim();   // keeps words like "hello" that are message text
+    var PLAY = "(?:play|प्ले|chalao|चलाओ|kholo|खोलो|lagao|लगाओ|laga do|लगा दो|chala do|चला दो|dikhao|दिखाओ|open|khol do|खोल दो|sunao|सुनाओ|bajao|बजाओ)";
+    // 2nd video / video number 3
+    if ((m = new RegExp("^" + ORDRE + "\\s*(?:wali|wala|vali|waali|वाली|वाला|ki|ka|की|का)?\\s*(?:video|वीडियो|song|गाना|gaana|reel|short)(?:\\s+" + PLAY + ")?(?:\\s+(?:karo|करो|kar do|कर दो))?$", "i").exec(s)) || (m = new RegExp("^(?:" + PLAY + "\\s+)?(?:" + ORDRE + ")\\s*(?:wali|wala|vali|waali|वाली|वाला)?\\s*(?:video|वीडियो|song|गाना)\\s*" + PLAY + "?(?:\\s+(?:karo|करो|kar do|कर दो))?$", "i").exec(s)))
+      { var w = m[1].toLowerCase(); return { intent: "ui_step", op: "nth_video", slots: { n: ORD[w] || ORD[m[1]] || 1 }, needs: "video" }; }
+    if ((m = new RegExp("^(?:video|वीडियो)\\s*(?:number|नंबर|no\\.?)\\s*(\\d+)(?:\\s+" + PLAY + ")?(?:\\s+(?:karo|करो))?$", "i").exec(s)) || (m = new RegExp("^(\\d+)\\s*(?:number|नंबर|no\\.?)\\s*(?:wali|wala|वाली|वाला)?\\s*(?:video|वीडियो)(?:\\s+" + PLAY + ")?(?:\\s+(?:karo|करो))?$", "i").exec(s)))
+      return { intent: "ui_step", op: "nth_video", slots: { n: parseInt(m[1], 10) }, needs: "video" };
+    if (/^(?:next|agli|agla|अगली|अगला|अगले)\s*(?:video|वीडियो|song|गाना)?(?:\s+(?:play|chalao|karo|चलाओ|करो))?$/i.test(s)) return { intent: "ui_step", op: "next_video", slots: {}, needs: "video" };
+    // send / back / scroll / like
+    if (/^(?:send|sand|सेंड|भेज|bhej|bhejo|भेजो)(?:\s+(?:kar|karo|kardo|kar do|कर|करो|कर दो|do|दो|dena|देना))*$/i.test(s) || /^(?:bhej do|भेज दो|send kar do|सेंड कर दो|message bhej do|मैसेज भेज दो)$/i.test(s)) return { intent: "ui_step", op: "send", slots: {}, needs: "chat" };
+    if (/^(?:peeche|piche|back|vapas|wapas|वापस|पीछे)(?:\s+(?:jao|chalo|karo|jaao|जाओ|चलो|करो))?$/i.test(s)) return { intent: "ui_step", op: "back", slots: {} };
+    if ((m = /^(?:(neeche|niche|down|नीचे|upar|ऊपर|up)\s+)?scroll(?:\s+(neeche|niche|down|नीचे|upar|ऊपर|up))?(?:\s+(?:karo|kar do|करो))?$|^(neeche|niche|नीचे|upar|ऊपर)\s+(?:jao|karo|जाओ|करो|scroll karo|स्क्रॉल करो)$|^(?:नीचे|ऊपर)\s+स्क्रॉल\s+करो$/i.exec(s))) { var dd = (m[1] || m[2] || m[3] || s.split(/\s+/)[0]).toLowerCase(); return { intent: "ui_step", op: "scroll", slots: { dir: /upar|ऊपर|up/.test(dd) ? "up" : "down" } }; }
+    if (/^(?:like|लाइक)(?:\s+(?:karo|kar do|करो|कर दो))?$/i.test(s)) return { intent: "ui_step", op: "like", slots: {}, needs: "video" };
+    if (/^(?:subscribe|सब्सक्राइब)(?:\s+(?:karo|kar do|करो|कर दो))?$/i.test(s)) return { intent: "ui_step", op: "subscribe", slots: {}, needs: "video" };
+    if ((m = new RegExp("^" + ORDRE + "\\s*(?:wala|wali|vala|वाला|वाली)?\\s*(?:result|रिजल्ट|option|ऑप्शन)\\s*(?:kholo|open|खोलो|karo|करो)?$", "i").exec(s))) return { intent: "ui_step", op: "nth", slots: { n: ORD[m[1].toLowerCase()] || ORD[m[1]] || 1 } };
+    // open the Nth result / the chat of someone already searched
+    if ((m = new RegExp("^" + ORDRE + "\\s*(?:wali|wala|vali|वाली|वाला)?\\s*(?:chat|चैट|contact|कॉन्टैक्ट)\\s*(?:kholo|open|खोलो|karo|करो)?$", "i").exec(s))) return { intent: "ui_step", op: "pick", slots: { n: ORD[m[1].toLowerCase()] || ORD[m[1]] || 1 }, needs: "chat" };
+    if ((m = /^(?:search\s+(?:me|mein|में)\s+)?(.+?)\s+(?:wali|wala|वाली|वाला|ki|ka|की|का)\s+(?:chat|चैट)\s*(?:kholo|open|खोलो|karo|करो)?$/i.exec(s))) return { intent: "ui_step", op: "pick", slots: { name: cleanName(m[1]) }, needs: "chat" };
+    // search inside the app (WhatsApp contact search)
+    if ((m = /^(.+?)\s+(?:ko\s+)?(?:search|dhundo|dhoondo|khojo|सर्च|ढूंढो|खोजो)\s*(?:karo|kar do|kar|करो|कर दो|कर)?$/i.exec(s)) || (m = /^(?:search|सर्च)\s+(?:(?:karo|kar do|करो|कर दो)\s+)?(.+?)(?:\s+(?:karo|kar do|करो|कर दो))?$/i.exec(s))) {
+      var nmv = cleanName(m[1]); if (nmv && nmv.split(/\s+/).length <= 3) return { intent: "ui_step", op: "search", slots: { text: nmv }, needs: "search" };
+    }
+    // type text into the open chat
+    s = s0;
+    if ((m = /^(?:(?:ye|yeh|is|ise|इसे|ये|यह)\s+)?(?:message|msg|मैसेज)?\s*(?:likho|likh do|likh|type karo|type kar do|टाइप करो|लिखो|लिख दो)\s*[:\-]?\s*(.+)$/i.exec(s)) || (m = /^(?:message|msg|मैसेज)\s*[:\-]\s*(.+)$/i.exec(s))) { var tt = cleanText(m[1]); if (tt) return { intent: "ui_step", op: "write", slots: { text: tt }, needs: "chat" }; }
+    if ((m = /^(.+?)\s+(?:likho|likh do|type karo|लिखो|लिख दो|टाइप करो)$/i.exec(s)) && m[1].split(/\s+/).length <= 14 && !/\s(?:ko|को)\s/.test(s)) return { intent: "ui_step", op: "write", slots: { text: cleanText(m[1].replace(/^(?:ye|yeh|ये|यह)\s+/i, "")) }, needs: "chat" };
+    return null;
+  }
+  // "whatsapp business kholo, mummy ko search karo, hello likho, send karo" -> steps; null unless EVERY part is understood
+  function readSteps(input) {
+    var t = String(input || "").trim(); if (!t || t.length > 300) return null;
+    var parts = t.split(/\s*(?:,|;|\bphir\b|\bfir\b|\buske baad\b|\bus ke baad\b|\bphir se\b|\band then\b|\bthen\b|\baur\b|फिर|उसके बाद|और फिर|\bऔर\b)\s*/i).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (parts.length < 2 || parts.length > 8) return null;
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var st = readStep(parts[i]), r = st ? null : read(parts[i]);
+      if (st) out.push(st);
+      else if (r && r.intent !== "chat" && !/^schedule_|emergency|secret_refuse/.test(r.intent) && !/^(?:whatsapp_message|whatsapp_call|phone_call|sms)$/.test(r.intent)) out.push(r);
+      else return null;
+    }
+    return out;
+  }
+
+  return { read: read, readStep: readStep, readSteps: readSteps, findTime: findTime, version: 2 };
 });

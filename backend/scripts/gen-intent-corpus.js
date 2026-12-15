@@ -34,6 +34,23 @@ const SEND_D = ["भेजो", "भेज दो", "भेज देना", "�
 const CALL_L = ["call karo", "call kar do", "call lagao", "phone lagao", "phone karo", "call milao", "dial karo", "call kar dena"];
 const CALL_D = ["कॉल करो", "कॉल कर दो", "कॉल लगाओ", "फोन लगाओ", "फोन करो", "कॉल मिलाओ"];
 
+
+// ---- bigger vocabulary: more names, messages, songs, queries (pairs keep Roman and Devanagari aligned)
+const NAME_PAIRS = [["Aarav","आरव"],["Vivaan","विवान"],["Aditya","आदित्य"],["Arjun","अर्जुन"],["Sai","साई"],["Reyansh","रेयांश"],["Krish","कृष"],["Ishaan","ईशान"],["Shaurya","शौर्य"],["Ayaan","अयान"],["Ananya","अनन्या"],["Diya","दिया"],["Aadhya","आध्या"],["Kavya","काव्या"],["Myra","मायरा"],["Riya","रिया"],["Saanvi","सान्वी"],["Meera","मीरा"],["Isha","ईशा"],["Tanvi","तन्वी"],["Suresh","सुरेश"],["Ramesh","रमेश"],["Mahesh","महेश"],["Dinesh","दिनेश"],["Rajesh","राजेश"],["Manoj","मनोज"],["Sanjay","संजय"],["Ajay","अजय"],["Vijay","विजय"],["Deepak","दीपक"],["Ashok","अशोक"],["Anil","अनिल"],["Sunil","सुनील"],["Sachin","सचिन"],["Gaurav","गौरव"],["Nitin","नितिन"],["Mohit","मोहित"],["Yash","यश"],["Harsh","हर्ष"],["Tarun","तरुण"],["Kiran","किरण"],["Lakshmi","लक्ष्मी"],["Geeta","गीता"],["Seema","सीमा"],["Rekha","रेखा"],["Sarita","सरिता"],["Kavita","कविता"],["Mamta","ममता"],["Nisha","निशा"],["Preeti","प्रीति"],["Ritu","रीतू"],["Shweta","श्वेता"],["Swati","स्वाति"],["Divya","दिव्या"],["Komal","कोमल"],["Jyoti","ज्योति"],["Manisha","मनीषा"],["Payal","पायल"],["Simran","सिमरन"],["Tina","टीना"],["Vandana","वंदना"],["Zoya","ज़ोया"],["Imran","इमरान"],["Faizan","फ़ैज़ान"],["Salman","सलमान"],["Rehan","रेहान"],["Harpreet","हरप्रीत"],["Gurpreet","गुरप्रीत"],["Jaspreet","जसप्रीत"],["Balwinder","बलविंदर"],["Naveen","नवीन"],["Prakash","प्रकाश"],["Mukesh","मुकेश"],["Lalit","ललित"],["Pankaj","पंकज"],["Rakesh","राकेश"],["Sandeep","संदीप"],["Vishal","विशाल"],["Abhishek","अभिषेक"],["Ankit","अंकित"],["Akash","आकाश"],["Shubham","शुभम"],["Piyush","पीयूष"],["Chirag","चिराग"],["Dev","देव"],["Om","ओम"]];
+const REL_PAIRS = [["bua","बुआ"],["mausi","मौसी"],["tai ji","ताई जी"],["bhabhi","भाभी"],["jiju","जीजू"],["sir","सर"],["madam","मैडम"],["boss","बॉस"],["landlord","मकान मालिक"],["doctor","डॉक्टर"],["office","ऑफिस"],["home","घर"],["bhaiya","भैया"],["beta","बेटा"],["dost","दोस्त"]];
+for (const [l, d] of NAME_PAIRS.concat(REL_PAIRS)) { NAMES_L.push(l); NAMES_D.push(d); if (chance(0.3)) { NAMES_L.push(l + " ji"); NAMES_D.push(d + " जी"); } }
+const GREET = [["good morning","गुड मॉर्निंग"],["good night","गुड नाइट"],["happy birthday","हैप्पी बर्थडे"],["happy diwali","हैप्पी दिवाली"],["congratulations","बधाई हो"],["thank you","धन्यवाद"],["sorry","माफ़ करना"],["all the best","ऑल द बेस्ट"],["get well soon","जल्दी ठीक हो जाओ"],["happy anniversary","शादी की सालगिरह मुबारक"]];
+const STATE = [["main ghar pahunch gaya","मैं घर पहुँच गया"],["main office me hoon","मैं ऑफिस में हूँ"],["main late aaunga","मैं देर से आऊँगा"],["khana kha liya","खाना खा लिया"],["main raste me hoon","मैं रास्ते में हूँ"],["phone charge pe hai","फोन चार्ज पर है"],["meeting me hoon baad me baat karta hoon","मीटिंग में हूँ बाद में बात करता हूँ"],["tabiyat theek nahi hai","तबीयत ठीक नहीं है"],["bus nikal gayi","बस निकल गई"],["paise bhej diye","पैसे भेज दिए"]];
+const PLAN = [["kal milte hain","कल मिलते हैं"],["shaam ko aata hoon","शाम को आता हूँ"],["sunday ko aao","रविवार को आओ"],["kal 10 baje office aana","कल 10 बजे ऑफिस आना"],["dinner pe chalte hain","डिनर पे चलते हैं"],["8 baje ready rehna","8 बजे तैयार रहना"],["train 6 baje ki hai","ट्रेन 6 बजे की है"],["kal chhutti hai","कल छुट्टी है"],["parso shaadi hai","परसों शादी है"],["jaldi call karo","जल्दी कॉल करो"]];
+for (const [l, d] of GREET.concat(STATE, PLAN)) { MSG_L.push(l); MSG_D.push(d); }
+for (const [g, g2] of [[GREET, STATE], [STATE, PLAN], [GREET, PLAN]]) for (const a of g) for (const b of g2) if (chance(0.5)) { MSG_L.push(a[0] + " " + b[0]); MSG_D.push(a[1] + " " + b[1]); }
+const ARTISTS = [["arijit singh","अरिजीत सिंह"],["badshah","बादशाह"],["neha kakkar","नेहा कक्कड़"],["atif aslam","आतिफ़ असलम"],["shreya ghoshal","श्रेया घोषाल"],["honey singh","हनी सिंह"],["sonu nigam","सोनू निगम"],["kishore kumar","किशोर कुमार"],["lata mangeshkar","लता मंगेशकर"],["diljit dosanjh","दिलजीत दोसांझ"],["jubin nautiyal","जुबिन नौटियाल"],["darshan raval","दर्शन रावल"],["ap dhillon","एपी ढिल्लों"],["mohit chauhan","मोहित चौहान"],["kumar sanu","कुमार सानू"],["udit narayan","उदित नारायण"],["alka yagnik","अलका याग्निक"],["armaan malik","अरमान मलिक"],["guru randhawa","गुरु रंधावा"],["b praak","बी प्राक"]];
+const KINDS = [["ke gaane","के गाने"],["ke purane gaane","के पुराने गाने"],["ke sad songs","के सैड सॉन्ग"],["ke romantic songs","के रोमांटिक सॉन्ग"],["ke latest songs","के नए गाने"],["ke hit songs","के हिट सॉन्ग"]];
+for (const [al, ad] of ARTISTS) for (const [kl, kd] of KINDS) { SONGS_L.push(al + " " + kl); SONGS_D.push(ad + " " + kd); }
+for (const m of ["party songs","gym songs","workout songs","travel songs","sleep music","morning bhajan","shiv bhajan","devi bhajan","ganesh aarti","sundarkand","gayatri mantra","mahamrityunjay jaap","punjabi songs","bhojpuri songs","haryanvi songs","90s songs","retro hindi songs","love songs","breakup songs","dj songs","study music","meditation music","nature sounds","comedy videos","cooking recipes","yoga for beginners","cricket highlights","news live","movie trailers","funny reels"]) { SONGS_L.push(m); SONGS_D.push(m); }
+const SUBJ = ["iphone 16","samsung s25","oneplus 13","redmi note 14","best earbuds","gold rate","silver price","dollar rate","bitcoin price","sensex today","nifty today","ipl points table","india vs australia score","world cup schedule","delhi weather","mumbai rain","pollution aqi delhi","train status 12951","flight status delhi mumbai","pnr status","aadhaar update","pan card apply","passport apply","gst rate","income tax slab","ssc result","upsc syllabus","neet cut off","jee main date","cbse date sheet","ncert class 10 maths","python tutorial","java interview questions","html css course","ai tools free","chatgpt alternatives","best vpn","laptop under 40000","ac under 30000","washing machine review","recipe paneer","weight loss tips","yoga benefits","diabetes diet","hotels in goa","flights to dubai","bike under 1 lakh","electric scooter price","mutual fund sip","fd interest rates","job vacancy 2026","govt jobs","free online courses","english speaking tips","movie ticket booking","new releases ott","web series list","cricket live score"];
+for (const q of SUBJ) { QUERIES_L.push(q); QUERIES_D.push(q); QUERIES_L.push(q + " today"); QUERIES_D.push(q + " आज"); QUERIES_L.push("latest " + q); QUERIES_D.push(q + " ताज़ा"); }
+
 const out = [];
 const seen = new Set();
 function add(text, intent, slots = {}) {
@@ -47,6 +64,7 @@ const LAT = () => pick(FILL_L), LATE = () => pick(END_L), DEV = () => pick(FILL_
 const typo = (s) => (chance(0.1) && s.length > 6 ? s.replace(/([a-z])\1/, "$1") : s);
 
 const SCALE = Number(process.argv[2]) || 1.45;
+const OUTFILE = process.argv[3] || "intent_corpus.jsonl";
 function gen(intent, n, fn) { n = Math.round(n * SCALE); let tries = 0, before = out.length; while (out.length - before < n && tries++ < n * 60) fn(); }
 
 // ---- WhatsApp message
@@ -104,8 +122,9 @@ gen("sms", 110, () => {
 });
 
 // ---- open app
+const OPEN_OK = (a) => !/amazon|अमेज़न|अमेजन|flipkart|फ्लिपकार्ट/i.test(a);
 gen("open_app", 220, () => {
-  const li = chance(0.62); const A = li ? pick(APPS_L) : pick(APPS_D);
+  const li = chance(0.62); const A = li ? pick(APPS_L) : pick(APPS_D); if (!OPEN_OK(A)) return;
   if (li) add(pick([`${LAT()}${A} ${pick(["kholo", "khol do", "open karo", "chalu karo", "start karo", "launch karo", "khol dena"])}${LATE()}`, `open ${A}`, `${LAT()}${A} app ${pick(["kholo", "chalao", "open karo"])}`, `${A} pe le chalo`, `launch ${A}`]), "open_app", { app: A });
   else add(pick([`${DEV()}${A} ${pick(["खोलो", "खोल दो", "चालू करो", "चलाओ", "शुरू करो", "ओपन करो"])}${DEVE()}`, `${DEV()}${A} ऐप ${pick(["खोलो", "चलाओ"])}`]), "open_app", { app: A });
 });
@@ -182,7 +201,7 @@ gen("chat", 230, () => {
 
 const dir = path.join(__dirname, "..", "data");
 fs.mkdirSync(dir, { recursive: true });
-fs.writeFileSync(path.join(dir, "intent_corpus.jsonl"), out.map(o => JSON.stringify(o)).join("\n") + "\n");
+fs.writeFileSync(path.join(dir, OUTFILE), out.map(o => JSON.stringify(o)).join("\n") + "\n");
 const counts = {};
 out.forEach(o => (counts[o.intent] = (counts[o.intent] || 0) + 1));
 console.log(out.length, "sentences", JSON.stringify(counts));

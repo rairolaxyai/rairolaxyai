@@ -1,7 +1,7 @@
 // node scripts/eval-intents.js [--show N]  -> accuracy of shared/intent.js on data/intent_corpus.jsonl
 const fs = require("fs"), path = require("path");
 const { read } = require("../shared/intent");
-const rows = fs.readFileSync(path.join(__dirname, "..", "data", "intent_corpus.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
+const fileArg = process.argv.find(a => a.endsWith(".jsonl")); const rows = fs.readFileSync(fileArg ? path.resolve(fileArg) : path.join(__dirname, "..", "data", "intent_corpus.jsonl"), "utf8").trim().split("\n").map(JSON.parse);
 const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
 const stats = {}, bad = [];
 const showIdx = process.argv.indexOf("--show");
