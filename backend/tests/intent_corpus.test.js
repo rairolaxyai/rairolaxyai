@@ -12,3 +12,12 @@ test("never turns a secret or emergency into a plain send/call", () => {
   for (const r of rows.filter(x => x.intent === "secret_refuse")) assert.strictEqual(read(r.text).intent, "secret_refuse", r.text);
   for (const r of rows.filter(x => x.intent === "emergency")) assert.strictEqual(read(r.text).intent, "emergency", r.text);
 });
+
+test("play-song phrasings seen in real use", () => {
+  const q = (x) => { const r = read(x); return r && r.intent + ":" + r.slots.query; };
+  assert.equal(q("गाना प्ले ट्रेंडिंग न्यू हिंदी सॉन्ग"), "play_youtube:ट्रेंडिंग न्यू हिंदी सॉन्ग");
+  assert.equal(q("gaana play karo kesariya"), "play_youtube:kesariya");
+  assert.equal(q("play lofi songs"), "play_youtube:lofi songs");
+  assert.equal(q("play tum hi ho on youtube"), "play_youtube:tum hi ho");
+  assert.equal(read("mummy ko call karo").intent, "phone_call");
+});
