@@ -1,0 +1,6 @@
+
+# runtime state of the assistant (tasks, memory)
+data/tasks.json
+data/memory.json
+node_modules/
+.env

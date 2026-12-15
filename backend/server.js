@@ -19,6 +19,7 @@ const docqa = require("./services/docqa");
 const browseService = require("./services/browse");
 const phoneCommand = require("./services/phoneCommand");
 const { createPhoneRouter } = require("./routes/phone");
+const { createAssistantRouter } = require("./routes/assistant");
 const { createExplainRouter } = require("./routes/explain");
 const {
   detectPersona,
@@ -975,6 +976,12 @@ app.post("/api/browse", rateLimit({ windowMs: 60000, max: 30 }), async (req, res
 });
 app.use(createExplainRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit, timeContext }));
 app.use(createPhoneRouter({ ask: (messages, options) => askGemini(messages, options), rateLimit }));
+// Assistant: orchestrator, model router, tasks/scheduler, memory, metrics (see docs/ASSISTANT.md)
+app.use(createAssistantRouter({
+  ask: (messages, options) => askGemini(messages, options),
+  stream: (messages, options, onToken) => streamGemini(messages, options, onToken),
+  rateLimit
+}));
 
 // ==================================================
 // FRONTEND CAPABILITIES
