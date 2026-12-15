@@ -35,3 +35,10 @@ With `DATABASE_URL` set, tasks, memory and devices are mirrored to Postgres (tab
 - Push notifications for reminders when the app is closed: needs Firebase (FCM) credentials. Today the app polls `/due` while it runs; Android alarms on the phone remain the reliable path.
 - Redis: the single-instance in-memory cache/rate-limiter is used. Redis only matters with several server instances.
 - Sarvam/ Gemini audio "full duplex" is provided by the existing `/live` Gemini Live bridge (`services/live.js`, see `docs/CALL_MODE.md`); its interruption/session-resume behaviour has not been tested end to end here.
+
+## Understanding commands in any language
+`POST /api/phone/understand` first runs the local rule reader (`shared/intent.js`: Hindi/Hinglish/English, instant, no model).
+If it does not recognise the sentence, the model is called with the 8 most similar labelled examples
+(`services/fewshot.js`, character 3-gram TF-IDF over `data/intent_corpus.jsonl` + `data/multilingual_seed.json`, works for every script).
+`node scripts/eval-multilingual.js` measures 160 hand-written commands in 20 languages (rules only: ~21%; run with `--llm` and a key for the model path).
+Seed translations were written by Claude and are not native-speaker verified.

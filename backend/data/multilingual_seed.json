@@ -1,0 +1,802 @@
+[
+{
+"lang": "hi",
+"text": "मम्मी को कॉल करो",
+"intent": "phone_call"
+},
+{
+"lang": "hi",
+"text": "राहुल को व्हाट्सएप पर मैसेज भेजो कि मैं देर से आऊंगा",
+"intent": "whatsapp_message"
+},
+{
+"lang": "hi",
+"text": "इंस्टाग्राम खोलो",
+"intent": "open_app"
+},
+{
+"lang": "hi",
+"text": "यूट्यूब पर अरिजीत सिंह के गाने चलाओ",
+"intent": "play_youtube"
+},
+{
+"lang": "hi",
+"text": "सुबह सात बजे का अलार्म लगाओ",
+"intent": "alarm"
+},
+{
+"lang": "hi",
+"text": "दस मिनट का टाइमर लगाओ",
+"intent": "timer"
+},
+{
+"lang": "hi",
+"text": "गूगल पर सस्ते फोन सर्च करो",
+"intent": "browse"
+},
+{
+"lang": "hi",
+"text": "भारत की राजधानी क्या है",
+"intent": "chat"
+},
+{
+"lang": "en",
+"text": "call mom",
+"intent": "phone_call"
+},
+{
+"lang": "en",
+"text": "send Rahul a WhatsApp message saying I will be late",
+"intent": "whatsapp_message"
+},
+{
+"lang": "en",
+"text": "open Instagram",
+"intent": "open_app"
+},
+{
+"lang": "en",
+"text": "play Arijit Singh songs on YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "en",
+"text": "set an alarm for seven in the morning",
+"intent": "alarm"
+},
+{
+"lang": "en",
+"text": "set a timer for ten minutes",
+"intent": "timer"
+},
+{
+"lang": "en",
+"text": "search the web for cheap phones",
+"intent": "browse"
+},
+{
+"lang": "en",
+"text": "what is the capital of India",
+"intent": "chat"
+},
+{
+"lang": "es",
+"text": "llama a mamá",
+"intent": "phone_call"
+},
+{
+"lang": "es",
+"text": "envía un mensaje de WhatsApp a Rahul diciendo que llegaré tarde",
+"intent": "whatsapp_message"
+},
+{
+"lang": "es",
+"text": "abre Instagram",
+"intent": "open_app"
+},
+{
+"lang": "es",
+"text": "reproduce canciones de Shakira en YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "es",
+"text": "pon una alarma a las siete de la mañana",
+"intent": "alarm"
+},
+{
+"lang": "es",
+"text": "pon un temporizador de diez minutos",
+"intent": "timer"
+},
+{
+"lang": "es",
+"text": "busca en internet teléfonos baratos",
+"intent": "browse"
+},
+{
+"lang": "es",
+"text": "cuál es la capital de España",
+"intent": "chat"
+},
+{
+"lang": "fr",
+"text": "appelle maman",
+"intent": "phone_call"
+},
+{
+"lang": "fr",
+"text": "envoie un message WhatsApp à Rahul pour dire que je serai en retard",
+"intent": "whatsapp_message"
+},
+{
+"lang": "fr",
+"text": "ouvre Instagram",
+"intent": "open_app"
+},
+{
+"lang": "fr",
+"text": "joue des chansons de Stromae sur YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "fr",
+"text": "mets une alarme à sept heures du matin",
+"intent": "alarm"
+},
+{
+"lang": "fr",
+"text": "mets un minuteur de dix minutes",
+"intent": "timer"
+},
+{
+"lang": "fr",
+"text": "cherche sur internet des téléphones pas chers",
+"intent": "browse"
+},
+{
+"lang": "fr",
+"text": "quelle est la capitale de la France",
+"intent": "chat"
+},
+{
+"lang": "pt",
+"text": "ligue para a mamãe",
+"intent": "phone_call"
+},
+{
+"lang": "pt",
+"text": "envie uma mensagem de WhatsApp para o Rahul dizendo que vou me atrasar",
+"intent": "whatsapp_message"
+},
+{
+"lang": "pt",
+"text": "abra o Instagram",
+"intent": "open_app"
+},
+{
+"lang": "pt",
+"text": "toque músicas da Anitta no YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "pt",
+"text": "coloque um alarme para as sete da manhã",
+"intent": "alarm"
+},
+{
+"lang": "pt",
+"text": "coloque um cronômetro de dez minutos",
+"intent": "timer"
+},
+{
+"lang": "pt",
+"text": "pesquise na internet celulares baratos",
+"intent": "browse"
+},
+{
+"lang": "pt",
+"text": "qual é a capital do Brasil",
+"intent": "chat"
+},
+{
+"lang": "de",
+"text": "ruf Mama an",
+"intent": "phone_call"
+},
+{
+"lang": "de",
+"text": "sende Rahul eine WhatsApp Nachricht dass ich mich verspäte",
+"intent": "whatsapp_message"
+},
+{
+"lang": "de",
+"text": "öffne Instagram",
+"intent": "open_app"
+},
+{
+"lang": "de",
+"text": "spiele Lieder von Rammstein auf YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "de",
+"text": "stelle einen Wecker auf sieben Uhr morgens",
+"intent": "alarm"
+},
+{
+"lang": "de",
+"text": "stelle einen Timer auf zehn Minuten",
+"intent": "timer"
+},
+{
+"lang": "de",
+"text": "suche im Internet nach billigen Handys",
+"intent": "browse"
+},
+{
+"lang": "de",
+"text": "was ist die Hauptstadt von Deutschland",
+"intent": "chat"
+},
+{
+"lang": "ru",
+"text": "позвони маме",
+"intent": "phone_call"
+},
+{
+"lang": "ru",
+"text": "отправь Рахулу сообщение в WhatsApp что я опоздаю",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ru",
+"text": "открой Инстаграм",
+"intent": "open_app"
+},
+{
+"lang": "ru",
+"text": "включи песни Моргенштерна на ютубе",
+"intent": "play_youtube"
+},
+{
+"lang": "ru",
+"text": "поставь будильник на семь утра",
+"intent": "alarm"
+},
+{
+"lang": "ru",
+"text": "поставь таймер на десять минут",
+"intent": "timer"
+},
+{
+"lang": "ru",
+"text": "найди в интернете дешёвые телефоны",
+"intent": "browse"
+},
+{
+"lang": "ru",
+"text": "какая столица России",
+"intent": "chat"
+},
+{
+"lang": "ar",
+"text": "اتصل بأمي",
+"intent": "phone_call"
+},
+{
+"lang": "ar",
+"text": "أرسل رسالة واتساب إلى راهول تقول إنني سأتأخر",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ar",
+"text": "افتح إنستغرام",
+"intent": "open_app"
+},
+{
+"lang": "ar",
+"text": "شغل أغاني فيروز على يوتيوب",
+"intent": "play_youtube"
+},
+{
+"lang": "ar",
+"text": "اضبط منبه على السابعة صباحا",
+"intent": "alarm"
+},
+{
+"lang": "ar",
+"text": "اضبط مؤقتا لمدة عشر دقائق",
+"intent": "timer"
+},
+{
+"lang": "ar",
+"text": "ابحث في الإنترنت عن هواتف رخيصة",
+"intent": "browse"
+},
+{
+"lang": "ar",
+"text": "ما هي عاصمة مصر",
+"intent": "chat"
+},
+{
+"lang": "bn",
+"text": "মাকে ফোন করো",
+"intent": "phone_call"
+},
+{
+"lang": "bn",
+"text": "রাহুলকে হোয়াটসঅ্যাপে মেসেজ পাঠাও যে আমি দেরি করব",
+"intent": "whatsapp_message"
+},
+{
+"lang": "bn",
+"text": "ইনস্টাগ্রাম খোলো",
+"intent": "open_app"
+},
+{
+"lang": "bn",
+"text": "ইউটিউবে অরিজিৎ সিংয়ের গান চালাও",
+"intent": "play_youtube"
+},
+{
+"lang": "bn",
+"text": "সকাল সাতটায় অ্যালার্ম দাও",
+"intent": "alarm"
+},
+{
+"lang": "bn",
+"text": "দশ মিনিটের টাইমার দাও",
+"intent": "timer"
+},
+{
+"lang": "bn",
+"text": "গুগলে সস্তা ফোন সার্চ করো",
+"intent": "browse"
+},
+{
+"lang": "bn",
+"text": "বাংলাদেশের রাজধানী কী",
+"intent": "chat"
+},
+{
+"lang": "ta",
+"text": "அம்மாவுக்கு போன் செய்",
+"intent": "phone_call"
+},
+{
+"lang": "ta",
+"text": "ராகுலுக்கு நான் தாமதமாக வருவேன் என்று வாட்ஸ்அப்பில் செய்தி அனுப்பு",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ta",
+"text": "இன்ஸ்டாகிராமைத் திற",
+"intent": "open_app"
+},
+{
+"lang": "ta",
+"text": "யூடியூபில் அனிருத் பாடல்களை இயக்கு",
+"intent": "play_youtube"
+},
+{
+"lang": "ta",
+"text": "காலை ஏழு மணிக்கு அலாரம் வை",
+"intent": "alarm"
+},
+{
+"lang": "ta",
+"text": "பத்து நிமிடம் டைமர் வை",
+"intent": "timer"
+},
+{
+"lang": "ta",
+"text": "இணையத்தில் மலிவான போன்கள் தேடு",
+"intent": "browse"
+},
+{
+"lang": "ta",
+"text": "தமிழ்நாட்டின் தலைநகரம் என்ன",
+"intent": "chat"
+},
+{
+"lang": "te",
+"text": "అమ్మకు కాల్ చేయి",
+"intent": "phone_call"
+},
+{
+"lang": "te",
+"text": "రాహుల్‌కు నేను ఆలస్యంగా వస్తానని వాట్సాప్‌లో మెసేజ్ పంపు",
+"intent": "whatsapp_message"
+},
+{
+"lang": "te",
+"text": "ఇన్‌స్టాగ్రామ్ తెరువు",
+"intent": "open_app"
+},
+{
+"lang": "te",
+"text": "యూట్యూబ్‌లో దేవిశ్రీ ప్రసాద్ పాటలు ప్లే చేయి",
+"intent": "play_youtube"
+},
+{
+"lang": "te",
+"text": "ఉదయం ఏడు గంటలకు అలారం పెట్టు",
+"intent": "alarm"
+},
+{
+"lang": "te",
+"text": "పది నిమిషాల టైమర్ పెట్టు",
+"intent": "timer"
+},
+{
+"lang": "te",
+"text": "ఇంటర్నెట్‌లో చవకైన ఫోన్లు వెతుకు",
+"intent": "browse"
+},
+{
+"lang": "te",
+"text": "తెలంగాణ రాజధాని ఏమిటి",
+"intent": "chat"
+},
+{
+"lang": "mr",
+"text": "आईला फोन कर",
+"intent": "phone_call"
+},
+{
+"lang": "mr",
+"text": "राहुलला मी उशिरा येईन असा व्हॉट्सअ‍ॅप मेसेज पाठव",
+"intent": "whatsapp_message"
+},
+{
+"lang": "mr",
+"text": "इन्स्टाग्राम उघड",
+"intent": "open_app"
+},
+{
+"lang": "mr",
+"text": "यूट्यूबवर अजय अतुल यांची गाणी लाव",
+"intent": "play_youtube"
+},
+{
+"lang": "mr",
+"text": "सकाळी सात वाजता अलार्म लाव",
+"intent": "alarm"
+},
+{
+"lang": "mr",
+"text": "दहा मिनिटांचा टायमर लाव",
+"intent": "timer"
+},
+{
+"lang": "mr",
+"text": "गुगलवर स्वस्त फोन शोध",
+"intent": "browse"
+},
+{
+"lang": "mr",
+"text": "महाराष्ट्राची राजधानी कोणती",
+"intent": "chat"
+},
+{
+"lang": "ur",
+"text": "امی کو کال کرو",
+"intent": "phone_call"
+},
+{
+"lang": "ur",
+"text": "راہول کو واٹس ایپ پر پیغام بھیجو کہ میں دیر سے آؤں گا",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ur",
+"text": "انسٹاگرام کھولو",
+"intent": "open_app"
+},
+{
+"lang": "ur",
+"text": "یوٹیوب پر عاطف اسلم کے گانے چلاؤ",
+"intent": "play_youtube"
+},
+{
+"lang": "ur",
+"text": "صبح سات بجے کا الارم لگاؤ",
+"intent": "alarm"
+},
+{
+"lang": "ur",
+"text": "دس منٹ کا ٹائمر لگاؤ",
+"intent": "timer"
+},
+{
+"lang": "ur",
+"text": "گوگل پر سستے فون تلاش کرو",
+"intent": "browse"
+},
+{
+"lang": "ur",
+"text": "پاکستان کا دارالحکومت کیا ہے",
+"intent": "chat"
+},
+{
+"lang": "id",
+"text": "telepon ibu",
+"intent": "phone_call"
+},
+{
+"lang": "id",
+"text": "kirim pesan WhatsApp ke Rahul bilang aku akan terlambat",
+"intent": "whatsapp_message"
+},
+{
+"lang": "id",
+"text": "buka Instagram",
+"intent": "open_app"
+},
+{
+"lang": "id",
+"text": "putar lagu Tulus di YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "id",
+"text": "pasang alarm jam tujuh pagi",
+"intent": "alarm"
+},
+{
+"lang": "id",
+"text": "pasang timer sepuluh menit",
+"intent": "timer"
+},
+{
+"lang": "id",
+"text": "cari di internet ponsel murah",
+"intent": "browse"
+},
+{
+"lang": "id",
+"text": "apa ibu kota Indonesia",
+"intent": "chat"
+},
+{
+"lang": "tr",
+"text": "anneyi ara",
+"intent": "phone_call"
+},
+{
+"lang": "tr",
+"text": "Rahul'a geç kalacağımı söyleyen bir WhatsApp mesajı gönder",
+"intent": "whatsapp_message"
+},
+{
+"lang": "tr",
+"text": "Instagram'ı aç",
+"intent": "open_app"
+},
+{
+"lang": "tr",
+"text": "YouTube'da Tarkan şarkıları çal",
+"intent": "play_youtube"
+},
+{
+"lang": "tr",
+"text": "sabah yedi için alarm kur",
+"intent": "alarm"
+},
+{
+"lang": "tr",
+"text": "on dakikalık zamanlayıcı kur",
+"intent": "timer"
+},
+{
+"lang": "tr",
+"text": "internette ucuz telefon ara",
+"intent": "browse"
+},
+{
+"lang": "tr",
+"text": "Türkiye'nin başkenti neresi",
+"intent": "chat"
+},
+{
+"lang": "zh",
+"text": "给妈妈打电话",
+"intent": "phone_call"
+},
+{
+"lang": "zh",
+"text": "给Rahul发WhatsApp消息说我会晚到",
+"intent": "whatsapp_message"
+},
+{
+"lang": "zh",
+"text": "打开Instagram",
+"intent": "open_app"
+},
+{
+"lang": "zh",
+"text": "在YouTube上播放周杰伦的歌",
+"intent": "play_youtube"
+},
+{
+"lang": "zh",
+"text": "设置早上七点的闹钟",
+"intent": "alarm"
+},
+{
+"lang": "zh",
+"text": "设置十分钟的计时器",
+"intent": "timer"
+},
+{
+"lang": "zh",
+"text": "在网上搜索便宜的手机",
+"intent": "browse"
+},
+{
+"lang": "zh",
+"text": "中国的首都是哪里",
+"intent": "chat"
+},
+{
+"lang": "ja",
+"text": "お母さんに電話して",
+"intent": "phone_call"
+},
+{
+"lang": "ja",
+"text": "RahulにWhatsAppで遅れるとメッセージを送って",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ja",
+"text": "Instagramを開いて",
+"intent": "open_app"
+},
+{
+"lang": "ja",
+"text": "YouTubeで宇多田ヒカルの曲を流して",
+"intent": "play_youtube"
+},
+{
+"lang": "ja",
+"text": "朝7時にアラームをセットして",
+"intent": "alarm"
+},
+{
+"lang": "ja",
+"text": "10分のタイマーをセットして",
+"intent": "timer"
+},
+{
+"lang": "ja",
+"text": "安いスマホをネットで検索して",
+"intent": "browse"
+},
+{
+"lang": "ja",
+"text": "日本の首都はどこ",
+"intent": "chat"
+},
+{
+"lang": "ko",
+"text": "엄마한테 전화해",
+"intent": "phone_call"
+},
+{
+"lang": "ko",
+"text": "Rahul에게 늦는다고 WhatsApp 메시지 보내줘",
+"intent": "whatsapp_message"
+},
+{
+"lang": "ko",
+"text": "인스타그램 열어줘",
+"intent": "open_app"
+},
+{
+"lang": "ko",
+"text": "유튜브에서 BTS 노래 틀어줘",
+"intent": "play_youtube"
+},
+{
+"lang": "ko",
+"text": "아침 7시에 알람 맞춰줘",
+"intent": "alarm"
+},
+{
+"lang": "ko",
+"text": "10분 타이머 맞춰줘",
+"intent": "timer"
+},
+{
+"lang": "ko",
+"text": "인터넷에서 저렴한 휴대폰 검색해줘",
+"intent": "browse"
+},
+{
+"lang": "ko",
+"text": "한국의 수도는 어디야",
+"intent": "chat"
+},
+{
+"lang": "sw",
+"text": "mpigie mama simu",
+"intent": "phone_call"
+},
+{
+"lang": "sw",
+"text": "mtumie Rahul ujumbe wa WhatsApp kwamba nitachelewa",
+"intent": "whatsapp_message"
+},
+{
+"lang": "sw",
+"text": "fungua Instagram",
+"intent": "open_app"
+},
+{
+"lang": "sw",
+"text": "cheza nyimbo za Diamond Platnumz kwenye YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "sw",
+"text": "weka kengele saa moja asubuhi",
+"intent": "alarm"
+},
+{
+"lang": "sw",
+"text": "weka kipima muda cha dakika kumi",
+"intent": "timer"
+},
+{
+"lang": "sw",
+"text": "tafuta mtandaoni simu za bei nafuu",
+"intent": "browse"
+},
+{
+"lang": "sw",
+"text": "mji mkuu wa Kenya ni upi",
+"intent": "chat"
+},
+{
+"lang": "vi",
+"text": "gọi điện cho mẹ",
+"intent": "phone_call"
+},
+{
+"lang": "vi",
+"text": "gửi tin nhắn WhatsApp cho Rahul nói là tôi sẽ đến muộn",
+"intent": "whatsapp_message"
+},
+{
+"lang": "vi",
+"text": "mở Instagram",
+"intent": "open_app"
+},
+{
+"lang": "vi",
+"text": "phát nhạc của Sơn Tùng trên YouTube",
+"intent": "play_youtube"
+},
+{
+"lang": "vi",
+"text": "đặt báo thức lúc bảy giờ sáng",
+"intent": "alarm"
+},
+{
+"lang": "vi",
+"text": "đặt hẹn giờ mười phút",
+"intent": "timer"
+},
+{
+"lang": "vi",
+"text": "tìm trên mạng điện thoại giá rẻ",
+"intent": "browse"
+},
+{
+"lang": "vi",
+"text": "thủ đô của Việt Nam là gì",
+"intent": "chat"
+}
+]

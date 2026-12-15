@@ -195,7 +195,20 @@
       }
     }
 
+    // 5b. "send Rahul a WhatsApp message saying I will be late" / "राहुल को व्हाट्सएप पर मैसेज भेजो कि ..."
+    var em = /^(?:please\s+)?(?:send|text|message|whatsapp)\s+([a-zऀ-ॿ][^\s]*(?:\s+[a-zऀ-ॿ][^\s]*)?)\s+(?:a\s+|an\s+)?(?:whatsapp\s+)?(?:message|msg|text)\s+(?:saying|that says|saying that|to say|that|telling (?:him|her|them) (?:that)?)\s+(.+)$/i.exec(s);
+    if (em && !SECRET_RE.test(low)) { var enm = cleanName(em[1]); return { intent: "whatsapp_message", slots: { name: enm, text: cleanText(em[2]) }, canonical: enm + " ko whatsapp pe " + cleanText(em[2]) + " bhejo" }; }
+    var hm0 = /^([^\s]+(?:\s+[^\s]+)?)\s+(?:ko|को)\s+(?:whatsapp|व्हाट्सएप)\s+(?:pe|par|पर|पे)\s+(?:message|msg|मैसेज)\s+(?:bhejo|bhej do|भेजो|भेज दो)\s+(?:ki|कि)\s+(.+)$/i.exec(s);
+    if (hm0 && !SECRET_RE.test(low)) { var hn = cleanName(hm0[1]); return { intent: "whatsapp_message", slots: { name: hn, text: cleanText(hm0[2]) }, canonical: hn + " ko whatsapp pe " + cleanText(hm0[2]) + " bhejo" }; }
+
     // 6. alarm / timer
+    if (/(?:alarm|अलार्म|timer|टाइमर|jaga|जगा|utha|उठा)/i.test(lowc)) {
+      var EN = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30 };
+      core = core.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)\b/gi, function (w) { return EN[w.toLowerCase()]; })
+        .replace(/(\d{1,2})\s+(?:in the morning|in the evening|at night|in the afternoon)/i, function (x, n) { return n + (/morning/i.test(x) ? " am" : " pm"); })
+        .replace(/(?:^|\s)(ek|do|teen|char|chaar|paanch|panch|chhe|saat|aath|nau|das|gyarah|barah|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह)(?=\s*(?:baje|बजे|minute|min|मिनट|ghante|घंटे))/gi, function (x, w) { return " " + WORDS_NUM[w.toLowerCase()]; });
+      lowc = pad(core.toLowerCase());
+    }
     var a = /(?:alarm|अलार्म)/i.test(lowc), t = /(?:timer|टाइमर)/i.test(lowc), wake = /(?:jaga|जगा|utha|उठा)/i.test(lowc);
     if (a || wake) {
       var am = ABS_RE.exec(core);

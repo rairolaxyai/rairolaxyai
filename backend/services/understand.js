@@ -1,6 +1,8 @@
 // Understands a spoken/typed command that the rule parser could not (phoneCommand.parse returned null).
 // One short model call -> a validated intent. The app only runs what comes back; it never trusts free text.
 const { extractJson } = require("./phoneAgent");
+const fewshot = require("./fewshot");
+let rules = null; try { rules = require("../shared/intent"); } catch { }
 
 const INTENTS = {
   whatsapp_message: ["name", "text"],
@@ -15,7 +17,7 @@ const INTENTS = {
   chat: []
 };
 
-const SYSTEM = `You turn ONE spoken/typed command (Hindi, English or Hinglish, may have typos or speech-to-text errors) into a phone intent.
+const SYSTEM = `You turn ONE spoken/typed command into a phone intent. The command can be in ANY language or script (Hindi, English, Hinglish, Spanish, Arabic, Bengali, Tamil, Chinese, Japanese, Korean, Swahili ...) and may have typos or speech-to-text errors. Keep names, messages and search queries in the language the user said them in; understand the command in any language.
 Reply with ONE JSON object only: {"intent":"<name>","name":"","text":"","app":"","query":"","hour":0,"minute":0,"seconds":0,"business":false,"confidence":0.0,"ask":""}.
 intents: whatsapp_message{name,text}, whatsapp_call{name}, phone_call{name}, sms{name,text}, open_app{app}, play_youtube{query}, browse{query: a web search or https URL}, alarm{hour(0-23),minute}, timer{seconds}, chat (a normal question, not a phone action).
 Rules:
@@ -44,18 +46,30 @@ function validate(o) {
 
 const SECRET = /(\botp\b|ओटीपी|password|पासवर्ड|\bpin\b|\bcvv\b)/i;
 
-async function understand(text, ask) {
+async function understand(text, ask, opts = {}) {
   const t = String(text || "").trim().slice(0, 300);
   if (!t) return { error: "text is required" };
   if (SECRET.test(t)) return { intent: { intent: "chat", confidence: 1 } };
+  // 1) the fast local rule reader (no model call, no network) handles the common cases instantly
+  if (rules && !opts.noRules) {
+    const r = rules.read(t);
+    if (r && r.intent !== "chat" && INTENTS[r.intent]) {
+      const sl = r.slots || {};
+      const v = validate(Object.assign({ intent: r.intent, confidence: 0.95 }, sl));
+      if (v) { v.needsAsk = ["whatsapp_message", "sms"].includes(v.intent) && !v.text; return { intent: v, source: "rules" }; }
+    }
+  }
+  // 2) otherwise the model, shown the most similar labelled examples (any language)
   let out;
+  const ex = opts.noFewshot ? "" : fewshot.block(t);
+  const sys = ex ? SYSTEM + "\n\nSimilar labelled examples (follow their style; the command above may be in another language):\n" + ex : SYSTEM;
   try {
-    out = await ask([{ role: "user", content: t }], { systemPrompt: SYSTEM, maxTokens: 220, tier: "fast" });
+    out = await ask([{ role: "user", content: t }], { systemPrompt: sys, maxTokens: 220, tier: "fast" });
   } catch { return { intent: null, reason: "model_unavailable" }; }
   const v = validate(extractJson(out && out.answer));
   if (!v) return { intent: null, reason: "unparsed" };
   v.needsAsk = v.confidence < 0.6 || (["whatsapp_message", "sms"].includes(v.intent) && !v.text && !!v.ask);
-  return { intent: v };
+  return { intent: v, source: "model" };
 }
 
 module.exports = { understand, validate, INTENTS, SYSTEM };
