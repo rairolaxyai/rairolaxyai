@@ -4,6 +4,7 @@ const { extractJson } = require("./phoneAgent");
 const fewshot = require("./fewshot");
 const speechDefault = require("./speechClient");
 let rules = null; try { rules = require("../shared/intent"); } catch { }
+let lex = null; try { lex = require("../shared/lexicon"); } catch { }
 
 const INTENTS = {
   whatsapp_message: ["name", "text"],
@@ -57,7 +58,25 @@ async function understand(text, ask, opts = {}) {
     if (r && r.intent !== "chat" && INTENTS[r.intent]) {
       const sl = r.slots || {};
       const v = validate(Object.assign({ intent: r.intent, confidence: 0.95 }, sl));
-      if (v) { v.needsAsk = ["whatsapp_message", "sms"].includes(v.intent) && !v.text; return { intent: v, source: "rules" }; }
+      if (v) {
+        v.needsAsk = ["whatsapp_message", "sms"].includes(v.intent) && !v.text;
+        // an app the reader has never heard of may just be a mis-heard word: confirm before opening
+        if (v.intent === "open_app" && lex && lex.explain(v.app).every(x => x.meaning === "unknown")) { v.confirm = true; v.prompt = lex.prompt("open_app", v); }
+        return { intent: v, source: "rules" };
+      }
+    }
+  }
+  // 1a) word-meaning layer: builds the command from what each word means, in any word order
+  let guess = null;
+  if (lex && !opts.noLex) {
+    const g = lex.read(t);
+    if (g && INTENTS[g.intent]) {
+      const v = validate(Object.assign({ intent: g.intent, confidence: g.confidence }, g.slots || {}));
+      if (v) {
+        v.needsAsk = ["whatsapp_message", "sms"].includes(v.intent) && !v.text;
+        if (!g.confirm) return { intent: v, source: "meaning", why: g.why };
+        v.confirm = true; v.prompt = g.prompt; guess = { intent: v, source: "meaning", why: g.why };
+      }
     }
   }
   // 1b) optional speech service: fastText finds the language; for Indian languages AI4Bharat IndicTrans2 gives an English
@@ -88,10 +107,12 @@ async function understand(text, ask, opts = {}) {
   if (langHint) sys += "\n\n" + langHint;
   try {
     out = await ask([{ role: "user", content: t }], { systemPrompt: sys, maxTokens: 220, tier: "fast" });
-  } catch { return { intent: null, reason: "model_unavailable" }; }
+  } catch { return guess || { intent: null, reason: "model_unavailable" }; }
   const v = validate(extractJson(out && out.answer));
-  if (!v) return { intent: null, reason: "unparsed" };
+  if (!v) return guess || { intent: null, reason: "unparsed" };
+  if (v.intent === "chat" && guess) return guess; // the model saw a plain chat, the word-meaning layer saw a command: ask the person
   v.needsAsk = v.confidence < 0.6 || (["whatsapp_message", "sms"].includes(v.intent) && !v.text && !!v.ask);
+  if (v.intent !== "chat" && v.confidence < 0.75 && lex) { v.confirm = true; v.prompt = lex.prompt(v.intent, v); }
   return { intent: v, source: "model" };
 }
 

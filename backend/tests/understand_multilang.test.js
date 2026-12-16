@@ -33,3 +33,29 @@ test("model failure or junk output is reported, not guessed", async () => {
   assert.strictEqual((await understand("ఏదో రాండమ్ వాక్యం", async () => { throw new Error("x"); })).intent, null);
   assert.strictEqual((await understand("ఏదో రాండమ్ వాక్యం", async () => ({ answer: "hello" }))).intent, null);
 });
+
+test("word-meaning layer builds commands from word meanings in free order", async () => {
+  const none = async () => { throw new Error("model must not be needed"); };
+  let o = await understand("mummy ko bata do ki main late hoon", none);
+  assert.strictEqual(o.intent.intent, "whatsapp_message"); assert.strictEqual(o.intent.name, "mummy"); assert.strictEqual(o.intent.text, "main late hoon");
+  o = await understand("मम्मी को बोल दो कि खाना बना लो", none); assert.strictEqual(o.intent.text, "खाना बना लो");
+  o = await understand("amazon dikhao", none); assert.strictEqual(o.intent.intent, "open_app");
+});
+
+test("unsure guesses ask for confirmation instead of acting", async () => {
+  const none = async () => { throw new Error("down"); };
+  const o = await understand("zomato kholo", none);
+  assert.strictEqual(o.intent.intent, "open_app"); assert.strictEqual(o.intent.confirm, true); assert.match(o.intent.prompt, /zomato/);
+});
+
+test("questions and chat stay chat", async () => {
+  const none = async () => { throw new Error("down"); };
+  for (const t of ["kal ka mausam kaisa hai", "mujhe ek joke sunao", "aaj kya date hai"]) {
+    const o = await understand(t, none); assert.ok(!o.intent || o.intent.intent === "chat", t);
+  }
+});
+
+test("low-confidence model answers are marked for confirmation", async () => {
+  const o = await understand("xyz foo bar", async () => ({ answer: '{"intent":"open_app","app":"foo","confidence":0.6}' }), { noLex: true, noRules: true });
+  assert.strictEqual(o.intent.confirm, true);
+});
