@@ -16,12 +16,13 @@ const INTENTS = {
   browse: ["query"],
   alarm: ["hour", "minute"],
   timer: ["seconds"],
+  device: ["what"],
   chat: []
 };
 
 const SYSTEM = `You turn ONE spoken/typed command into a phone intent. The command can be in ANY language or script (Hindi, English, Hinglish, Spanish, Arabic, Bengali, Tamil, Chinese, Japanese, Korean, Swahili ...) and may have typos or speech-to-text errors. Keep names, messages and search queries in the language the user said them in; understand the command in any language.
 Reply with ONE JSON object only: {"intent":"<name>","name":"","text":"","app":"","query":"","hour":0,"minute":0,"seconds":0,"business":false,"confidence":0.0,"ask":""}.
-intents: whatsapp_message{name,text}, whatsapp_call{name}, phone_call{name}, sms{name,text}, open_app{app}, play_youtube{query}, browse{query: a web search or https URL}, alarm{hour(0-23),minute}, timer{seconds}, chat (a normal question, not a phone action).
+intents: whatsapp_message{name,text}, whatsapp_call{name}, phone_call{name}, sms{name,text}, open_app{app}, play_youtube{query}, browse{query: a web search or https URL}, alarm{hour(0-23),minute}, timer{seconds}, device{what: torch|volume|brightness|wifi|bluetooth|hotspot|airplane|location|mobile_data|screenshot|notifications|recents|back|home|lock, state: on|off|mute, dir: up|down|max}, chat (a normal question, not a phone action).
 Rules:
 - "name" holds ONLY the person word as said (mummy, papa, bhai, Rohit). Never put command words (message, bhejo, karo, ko, WhatsApp) in name or text.
 - "text" is exactly what the user wants to send, in their words; if they only said "message karo" leave text empty and set "ask" to one short polite Hindi question for it.
@@ -39,7 +40,7 @@ function validate(o) {
     }
   }
   const clean = { intent: o.intent, confidence: Math.max(0, Math.min(1, Number(o.confidence) || 0)) };
-  for (const k of ["name", "text", "app", "query", "ask"]) if (typeof o[k] === "string") clean[k] = o[k].trim().slice(0, 300);
+  for (const k of ["name", "text", "app", "query", "ask", "what", "state", "dir"]) if (typeof o[k] === "string") clean[k] = o[k].trim().slice(0, 300);
   for (const k of ["hour", "minute", "seconds"]) if (Number.isFinite(Number(o[k]))) clean[k] = Number(o[k]);
   clean.business = o.business === true;
   if (clean.intent === "alarm" && (clean.hour < 0 || clean.hour > 23 || clean.minute < 0 || clean.minute > 59)) return null;
@@ -49,8 +50,10 @@ function validate(o) {
 const SECRET = /(\botp\b|ओटीपी|password|पासवर्ड|\bpin\b|\bcvv\b)/i;
 
 async function understand(text, ask, opts = {}) {
-  const t = String(text || "").trim().slice(0, 300);
-  if (!t) return { error: "text is required" };
+  const t0 = String(text || "").trim().slice(0, 300);
+  if (!t0) return { error: "text is required" };
+  // misspelt command/app/person words are repaired first (instagrm, massege, yutube ...); the message text after "ki" is untouched
+  const t = lex && lex.correct ? lex.correct(t0) : t0;
   if (SECRET.test(t)) return { intent: { intent: "chat", confidence: 1 } };
   // 1) the fast local rule reader (no model call, no network) handles the common cases instantly
   if (rules && !opts.noRules) {

@@ -25,6 +25,14 @@ function createPhoneRouter({ ask, rateLimit }) {
     res.json({ success: true, ...out });
   });
 
+  // POST /api/phone/miss { text } -> logs a command-like sentence the app could not understand ("[MISS] ...") so the vocabulary can be extended.
+  // Text only (digits runs of 4+ already masked by the app), no user id, nothing stored; it is visible only in the server log.
+  router.post("/api/phone/miss", ...limited, (req, res) => {
+    const t = String(req.body?.text || "").replace(/\d{4,}/g, "#").replace(/[\r\n]+/g, " ").trim().slice(0, 120);
+    if (t.length >= 3) console.log("[MISS]", t);
+    res.json({ success: true });
+  });
+
   // POST /api/speech/transcribe  (raw audio body, e.g. audio/webm or audio/wav; ?lang=hi optional)
   // Whisper -> text -> the same understanding pipeline. Needs SPEECH_SERVICE_URL (the Python service); otherwise 503.
   router.post("/api/speech/transcribe", ...limited, express.raw({ type: () => true, limit: "12mb" }), async (req, res) => {

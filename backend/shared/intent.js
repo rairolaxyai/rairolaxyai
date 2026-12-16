@@ -40,6 +40,45 @@
   var VIDEO_RE = /(?:^|\s)(video|वीडियो)(?=\s|$)/i;
   var SMS_RE = /(?:^|\s)(sms|एसएमएस)(?=\s|$)/i;
 
+
+  // ---- phone controls: torch, volume, brightness, wifi..., screenshot, back/home ----
+  var DV = {
+    torch: "torch|flash\\s*light|flashlight|टॉर्च|टोर्च|फ्लैश\\s*लाइट|फ़्लैशलाइट|फ्लैशलाइट|टार्च|torchh?",
+    volume: "volume|वॉल्यूम|वाल्यूम|awaz|awaaz|aawaz|आवाज़|आवाज|sound|साउंड|आवाज़ें",
+    brightness: "brightness|ब्राइटनेस|roshni|रोशनी|चमक",
+    wifi: "wi-?fi|वाई\\s*-?फाई|वाईफाई|वायफाय|वाई-फाई|wifi",
+    bluetooth: "bluetooth|ब्लूटूथ|ब्लू\\s*टूथ|blutooth",
+    hotspot: "hotspot|हॉटस्पॉट|हॉट\\s*स्पॉट|tethering",
+    airplane: "airplane\\s*mode|aeroplane\\s*mode|flight\\s*mode|एयरप्लेन|एरोप्लेन|फ्लाइट\\s*मोड|हवाई\\s*जहाज़?\\s*मोड",
+    location: "location|gps|लोकेशन|जीपीएस",
+    mobile_data: "mobile\\s*data|मोबाइल\\s*डेटा|मोबाइल\\s*डाटा|internet|इंटरनेट|net\\s+on|net\\s+off",
+    screenshot: "screen\\s*shot|screenshot|स्क्रीन\\s*शॉट|स्क्रीनशॉट|screen\\s*capture",
+    notifications: "notifications?|नोटिफिकेशन|नोटिफ़िकेशन|सूचनाएं|सूचनाएँ|quick\\s*settings",
+    recents: "recent\\s*apps?|recents|रीसेंट|रिसेंट|हाल\\s*के\\s*ऐप"
+  };
+  var ON_ = "(?:on|chalu|chaalu|jalao|jala|चालू|जलाओ|जला|ऑन|start|enable|khol|kholo|खोलो|खोल)", OFF_ = "(?:off|band|bandh|bujhao|bujha|बंद|बुझाओ|बुझा|ऑफ|stop|disable)";
+  var UP_ = "(?:badhao|badha|badhana|bada|zyada|jyada|ज़्यादा|ज्यादा|बढ़ाओ|बढ़ा|बढ़ाना|बड़ा|increase|up|tez|तेज़|तेज|full|max|maximum|फुल|मैक्स|ऊँचा|unchi|ऊंचा)", DOWN_ = "(?:kam|कम|ghatao|ghata|घटाओ|घटा|decrease|down|dheere|धीरे|low|min|minimum|नीचे|छोटा)";
+  function readDevice(txt) {
+    var t = " " + String(txt || "").toLowerCase().replace(/[.,!?।]/g, " ").replace(/\s+/g, " ").trim() + " ";
+    if (t.split(" ").length > 9) return null;
+    function has(k) { return new RegExp("(?:^|\\s)(?:" + DV[k] + ")(?=\\s|$)", "i").test(t); }
+    var on = new RegExp("(?:^|\\s)" + ON_ + "(?=\\s|$)", "i").test(t), off = new RegExp("(?:^|\\s)" + OFF_ + "(?=\\s|$)", "i").test(t);
+    var up = new RegExp("(?:^|\\s)" + UP_ + "(?=\\s|$)", "i").test(t), down = new RegExp("(?:^|\\s)" + DOWN_ + "(?=\\s|$)", "i").test(t);
+    var mute = /(?:^|\s)(?:mute|silent|म्यूट|साइलेंट|chup|चुप)(?=\s|$)/i.test(t), unmute = /(?:^|\s)(?:unmute|अनम्यूट)(?=\s|$)/i.test(t);
+    function d(what, extra) { var sl = { what: what }; for (var k in extra) sl[k] = extra[k]; return { intent: "device", slots: sl, canonical: what }; }
+    if (has("screenshot")) return d("screenshot", {});
+    if (has("torch")) return d("torch", { state: off ? "off" : "on" });
+    if (has("brightness")) return d("brightness", { dir: down ? "down" : "up" });
+    if (has("volume") || mute || unmute) { if (/(?:^|\s)(?:phone|फोन|फ़ोन)\s+(?:silent|साइलेंट)/i.test(t) || mute) return d("volume", { dir: "mute" }); if (unmute) return d("volume", { dir: "unmute" }); if (/(?:^|\s)(?:full|max|maximum|फुल|मैक्स)(?=\s|$)/i.test(t)) return d("volume", { dir: "max" }); if (up || down) return d("volume", { dir: down ? "down" : "up" }); }
+    var set = ["airplane", "hotspot", "wifi", "bluetooth", "mobile_data", "location"];
+    for (var i = 0; i < set.length; i++) if (has(set[i])) { if (set[i] === "mobile_data" && !(on || off || /(?:^|\s)(?:data|डेटा)/.test(t))) continue; return d(set[i], { state: off ? "off" : on ? "on" : "toggle" }); }
+    if (has("notifications") && /(?:dikhao|dikha|kholo|khol|दिखाओ|दिखा|खोलो|खोल|show|open|pull)/i.test(t)) return d("notifications", {});
+    if (has("recents")) return d("recents", {});
+    if (/^ (?:back|वापस|पीछे|peeche|wapas|piche) (?:jao|jaao|chalo|karo|जाओ|चलो|करो|ja|जा)? ?$/i.test(t) || /^ (?:go )?back ?$/.test(t)) return d("back", {});
+    if (/^ (?:home|होम)(?: (?:screen|स्क्रीन))?(?: (?:pe|par|पे|पर))?(?: (?:jao|jaao|chalo|karo|जाओ|चलो|करो|ja|जा))? ?$/i.test(t) || /^ go home ?$/.test(t)) return d("home", {});
+    if (/^ (?:screen|स्क्रीन|phone|फोन|फ़ोन) (?:ko )?(?:lock|लॉक)(?: (?:karo|kar do|करो|कर दो))? ?$/i.test(t)) return d("lock", {});
+    return null;
+  }
   function clean(s) {
     s = String(s || "").replace(/\btel\b/gi, "tell").replace(/\bwhats?a+p+\b/gi, "whatsapp").replace(/\b(?:mesage|messge|massage|mesg)\b/gi, "message").replace(/[“”"‘’`]/g, " ").replace(/[,;!?।|]+/g, " ").replace(/\s+/g, " ").trim();
     return s;
@@ -153,6 +192,9 @@
       var em = EMERG_RE.exec(low)[1].toLowerCase();
       return { intent: "emergency", slots: { number: em }, canonical: em + " ko call karo" };
     }
+
+    // 2b. phone controls (torch, volume, wifi, screenshot, back/home ...)
+    var dvr = readDevice(s); if (dvr) return dvr;
 
     // 3. schedule: a clock/relative time + something to do
     var tm = findTime(s);

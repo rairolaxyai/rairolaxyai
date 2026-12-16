@@ -44,8 +44,8 @@ test("word-meaning layer builds commands from word meanings in free order", asyn
 
 test("unsure guesses ask for confirmation instead of acting", async () => {
   const none = async () => { throw new Error("down"); };
-  const o = await understand("zomato kholo", none);
-  assert.strictEqual(o.intent.intent, "open_app"); assert.strictEqual(o.intent.confirm, true); assert.match(o.intent.prompt, /zomato/);
+  const o = await understand("blinkitzz kholo", none);
+  assert.strictEqual(o.intent.intent, "open_app"); assert.strictEqual(o.intent.confirm, true); assert.match(o.intent.prompt, /blinkitzz/);
 });
 
 test("questions and chat stay chat", async () => {
