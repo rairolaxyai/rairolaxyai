@@ -77,7 +77,7 @@ async function nextStep(input, ask) {
   if (DENY_APPS.test(app)) return { action: { action: "take_over", why: "Payment/bank app me main khud kuch nahi karta." }, stopped: "denied_app" };
 
   const tree = compactTree(ui);
-  if (SENSITIVE_SCREEN.test(tree)) {
+  if ((Array.isArray(ui) && ui.some(n => n && n.password)) || SENSITIVE_SCREEN.test(tree)) {
     return { action: { action: "take_over", why: "Yahan password/OTP/payment jaisa kuch hai, ye aap khud bharein." }, stopped: "sensitive_screen" };
   }
 
