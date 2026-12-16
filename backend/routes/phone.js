@@ -1,5 +1,6 @@
 const express = require("express");
 const phoneCommand = require("../services/phoneCommand");
+const phoneLines = require("../services/phoneLines");
 const phoneAgent = require("../services/phoneAgent");
 const understandSvc = require("../services/understand");
 const speech = require("../services/speechClient");
@@ -54,6 +55,17 @@ function createPhoneRouter({ ask, rateLimit }) {
       res.json({ success: true, ...out });
     } catch (error) {
       res.status(502).json({ success: false, error: "Phone agent could not decide the next step." });
+    }
+  });
+
+  // POST /api/phone/plan-lines { goal, app, ui:[...], history:[{action,result}] } -> { commands:[{cmd,...}] }  (several steps per model call)
+  router.post("/api/phone/plan-lines", ...limited, async (req, res) => {
+    try {
+      const out = await phoneLines.nextBatch(req.body || {}, ask);
+      if (out.error) return res.status(400).json({ success: false, error: out.error });
+      res.json({ success: true, ...out });
+    } catch (error) {
+      res.status(502).json({ success: false, error: "Phone planner could not decide." });
     }
   });
 

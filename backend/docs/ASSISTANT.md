@@ -42,3 +42,7 @@ If it does not recognise the sentence, the model is called with the 8 most simil
 (`services/fewshot.js`, character 3-gram TF-IDF over `data/intent_corpus.jsonl` + `data/multilingual_seed.json`, works for every script).
 `node scripts/eval-multilingual.js` measures 160 hand-written commands in 20 languages (rules only: ~21%; run with `--llm` and a key for the model path).
 Seed translations were written by Claude and are not native-speaker verified.
+
+## Credits
+
+The phone planner in `backend/services/phoneLines.js` (several steps per model call, one command per line, `#N` element addressing, lenient parser, safety gate between planner and executor) adapts ideas and the command grammar of [Freefall](https://github.com/walidboulanouar/freefall) (MIT, © Freefall contributors). Freefall itself is a macOS/PC mouse-and-keyboard agent and does not run on Android; no Freefall code is shipped, only the design, re-written for Accessibility on the phone. The step-by-step JSON loop (`phoneAgent.js`) follows Open-AutoGLM / Mobilerun (DroidRun).

@@ -109,4 +109,4 @@ async function nextStep(input, ask) {
   return { action, thought: action.thought || "" };
 }
 
-module.exports = { nextStep, validate, extractJson, compactTree, ACTIONS, MAX_STEPS };
+module.exports = { nextStep, validate, extractJson, compactTree, ACTIONS, MAX_STEPS, DENY_APPS, SENSITIVE_SCREEN, SENSITIVE_ACTION };
