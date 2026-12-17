@@ -351,6 +351,11 @@
     if (/^(?:send|sand|सेंड|भेज|bhej|bhejo|भेजो)(?:\s+(?:kar|karo|kardo|kar do|कर|करो|कर दो|do|दो|dena|देना))*$/i.test(s) || /^(?:bhej do|भेज दो|send kar do|सेंड कर दो|message bhej do|मैसेज भेज दो)$/i.test(s)) return { intent: "ui_step", op: "send", slots: {}, needs: "chat" };
     if (/^(?:peeche|piche|back|vapas|wapas|वापस|पीछे)(?:\s+(?:jao|chalo|karo|jaao|जाओ|चलो|करो))?$/i.test(s)) return { intent: "ui_step", op: "back", slots: {} };
     if ((m = /^(?:(neeche|niche|down|नीचे|upar|ऊपर|up)\s+)?scroll(?:\s+(neeche|niche|down|नीचे|upar|ऊपर|up))?(?:\s+(?:karo|kar do|करो))?$|^(neeche|niche|नीचे|upar|ऊपर)\s+(?:jao|karo|जाओ|करो|scroll karo|स्क्रॉल करो)$|^(?:नीचे|ऊपर)\s+स्क्रॉल\s+करो$/i.exec(s))) { var dd = (m[1] || m[2] || m[3] || s.split(/\s+/)[0]).toLowerCase(); return { intent: "ui_step", op: "scroll", slots: { dir: /upar|ऊपर|up/.test(dd) ? "up" : "down" } }; }
+    // reels / shorts: "reel scroll karo", "agli reel", "5 reels scroll karo", "reel dekhte raho", "next short"
+    if (/(?:^|\s)(?:reels?|रील्स?|रील|shorts?|शॉर्ट्स?)(?=\s|$)/i.test(s) && /(?:scroll|स्क्रॉल|next|agl[ie]|agla|अगली|अगला|badlo|बदलो|dekh|देख|dikhao|दिखाओ|skip|swipe|chalao|चलाओ|chalte|चलते|karte raho|करते रहो)/i.test(s) && !/(?:like|लाइक|share|शेयर|comment|कमेंट|save|सेव|follow|फॉलो)/i.test(s)) {
+      var nm = /(\d{1,2})/.exec(s), keep = /(?:raho|rahna|रहो|रहना|lagatar|लगातार|continuous|keep)/i.test(s);
+      return { intent: "ui_step", op: "scroll", slots: { dir: "down", n: nm ? Math.min(30, +nm[1]) : keep ? 10 : 1, keep: keep ? 1 : 0, reel: 1 } };
+    }
     if (/^(?:like|लाइक)(?:\s+(?:karo|kar do|करो|कर दो))?$/i.test(s)) return { intent: "ui_step", op: "like", slots: {}, needs: "video" };
     if (/^(?:subscribe|सब्सक्राइब)(?:\s+(?:karo|kar do|करो|कर दो))?$/i.test(s)) return { intent: "ui_step", op: "subscribe", slots: {}, needs: "video" };
     if ((m = new RegExp("^" + ORDRE + "\\s*(?:wala|wali|vala|वाला|वाली)?\\s*(?:result|रिजल्ट|option|ऑप्शन)\\s*(?:kholo|open|खोलो|karo|करो)?$", "i").exec(s))) return { intent: "ui_step", op: "nth", slots: { n: ORD[m[1].toLowerCase()] || ORD[m[1]] || 1 } };

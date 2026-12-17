@@ -50,6 +50,9 @@ function toggleGoal(what, state) {
 }
 const DEV_SAY = { bluetooth: "ब्लूटूथ", wifi: "वाई-फ़ाई", mobile_data: "मोबाइल डेटा", hotspot: "हॉटस्पॉट", airplane: "एयरप्लेन मोड", location: "लोकेशन", dnd: "डू नॉट डिस्टर्ब", battery_saver: "बैटरी सेवर", rotation: "ऑटो-रोटेट", nfc: "NFC", dark_mode: "डार्क मोड" };
 
+const SCREEN_DO = /(?:^|\s)(?:like|लाइक|follow|फॉलो|unfollow|share|शेयर|save|सेव|comment|कमेंट|tap|टैप|click|क्लिक|dabao|दबाओ|select|सेलेक्ट|choose|चुनो|scroll|स्क्रॉल|swipe|स्वाइप|zoom|ज़ूम|close|बंद\s+कर|hata|हटा|accept|allow|ok\s+dabao|submit|सबमिट|login|लॉगिन|logout|लॉगआउट|download|डाउनलोड|install|इंस्टॉल|upload|अपलोड|likho|लिखो|type|टाइप|search\s+bar|bhar|भरो|fill)(?=\s|$)/i;
+const QUESTION = /(?:\?|\bkya\b|\bkaun\b|\bkaise\b|\bkyun\b|\bkitna\b|\bkab\b|\bkahan\b|क्या|कौन|कैसे|क्यों|कितना|कब|कहाँ|कहां|\bwhat\b|\bwho\b|\bhow\b|\bwhy\b)/i;
+
 async function handle(input, ask) {
   const text = String((input && input.text) || "").trim().slice(0, 300);
   if (!text) return { error: "text is required" };
@@ -73,10 +76,23 @@ async function handle(input, ask) {
   if (BACKW.test(low)) return { kind: "act", steps: [{ action: "device", args: { what: "back" } }], say: "पीछे जा रहा हूँ।" };
   for (const [re, goal] of MEDIA) if (re.test(low)) { const r = { kind: "agent", goal, say: "ठीक है।" }; s.last = { kind: "media", result: r }; return r; }
 
+  // 3b. reels / shorts: swipe up N times with a pause so each one can be watched ("reel scroll karo", "5 reels", "reel dekhte raho")
+  const st = require("../shared/intent").readStep ? require("../shared/intent").readStep(text) : null;
+  if (st && st.op === "scroll" && st.slots && st.slots.reel) {
+    const n = st.slots.n || 1, steps = [];
+    for (let i = 0; i < n; i++) { steps.push({ action: "scroll", args: { dir: "down" } }); if (i < n - 1) steps.push({ action: "wait", args: { ms: st.slots.keep ? 6000 : 4000 } }); }
+    s.last = { kind: "reel", result: { kind: "act", steps, say: "रील आगे बढ़ा रहा हूँ।" } };
+    return { kind: "act", steps, say: n > 1 ? `${n} रील स्क्रॉल कर रहा हूँ। रोकना हो तो "रुको" बोलिए।` : "अगली रील।", stoppable: n > 1 };
+  }
+
   // 4. everything else: normal understanding (rules -> word meanings -> speech/LLM), remembered for the next turn
   const u = await understand(text, ask, { noSpeech: true });
   const it = u && u.intent;
-  if (!it || it.intent === "chat") return { kind: "chat" };
+  if (!it || it.intent === "chat") {
+    // not a known command, but it sounds like something to do on the screen ("is reel ko like karo", "follow kar do", "comment me nice likho") -> screen agent
+    if (SCREEN_DO.test(low) && !QUESTION.test(low) && text.split(/\s+/).length <= 18) { s.last = { kind: "agent", goal: text }; return { kind: "agent", goal: text, say: "ठीक है, स्क्रीन देखकर करता हूँ।" }; }
+    return { kind: "chat" };
+  }
   if (it.confirm) return { kind: "confirm", prompt: it.prompt || "क्या आपका मतलब यही है?", intent: it };
   if (it.intent === "device" && TILES[it.what]) {
     const n = DEV_SAY[it.what] || it.what, r = { kind: "act", steps: [{ action: "device", args: { what: "notifications" } }], then: { kind: "agent", goal: toggleGoal(it.what, it.state) }, say: `${n} ${it.state === "off" ? "बंद" : "चालू"} कर रहा हूँ।` };

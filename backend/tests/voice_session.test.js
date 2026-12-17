@@ -39,3 +39,22 @@ test("bluetooth/wifi/data etc. become quick-settings tile jobs, not just 'open s
   const off = await V.handle({ session: "t3", text: "bluetooth band karo" }, none);
   assert.match(off.then.goal, /make it OFF/);
 });
+
+test("reels: scroll, next, N reels, keep watching", async () => {
+  let o = await V.handle({ session: "r1", text: "reel scroll karo" }, none);
+  assert.deepStrictEqual([o.kind, o.steps.length, o.steps[0].action, o.steps[0].args.dir], ["act", 1, "scroll", "down"]);
+  o = await V.handle({ session: "r1", text: "5 reels scroll karo" }, none);
+  assert.strictEqual(o.steps.filter(x => x.action === "scroll").length, 5); assert.ok(o.stoppable);
+  for (const t of ["अगली रील दिखाओ", "agli reel", "next short", "reel dekhte raho"]) assert.strictEqual((await V.handle({ session: "r1", text: t }, none)).kind, "act", t);
+  o = await V.handle({ session: "r1", text: "reel like karo" }, none);
+  assert.notStrictEqual(o.steps && o.steps[0] && o.steps[0].action, "scroll");
+});
+
+test("unknown screen verbs go to the screen agent; questions never do", async () => {
+  let o = await V.handle({ session: "g1", text: "is post ko like karo aur follow kar do" }, none);
+  assert.strictEqual(o.kind, "agent");
+  o = await V.handle({ session: "g1", text: "download kaise karte hain" }, none);
+  assert.strictEqual(o.kind, "chat");
+  o = await V.handle({ session: "g1", text: "mujhe ek joke sunao" }, none);
+  assert.strictEqual(o.kind, "chat");
+});
