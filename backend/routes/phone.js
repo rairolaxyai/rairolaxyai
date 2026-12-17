@@ -1,6 +1,7 @@
 const express = require("express");
 const phoneCommand = require("../services/phoneCommand");
 const phoneLines = require("../services/phoneLines");
+const voiceSession = require("../services/voiceSession");
 const phoneAgent = require("../services/phoneAgent");
 const understandSvc = require("../services/understand");
 const speech = require("../services/speechClient");
@@ -56,6 +57,15 @@ function createPhoneRouter({ ask, rateLimit }) {
     } catch (error) {
       res.status(502).json({ success: false, error: "Phone agent could not decide the next step." });
     }
+  });
+
+  // POST /api/phone/command { session, text } -> hands-free voice session (remembers context): act | agent | intent | confirm | chat
+  router.post("/api/phone/command", ...limited, async (req, res) => {
+    try {
+      const out = await voiceSession.handle(req.body || {}, ask);
+      if (out.error) return res.status(400).json({ success: false, error: out.error });
+      res.json({ success: true, ...out });
+    } catch (error) { res.status(502).json({ success: false, error: "Could not process the command." }); }
   });
 
   // POST /api/phone/plan-lines { goal, app, ui:[...], history:[{action,result}] } -> { commands:[{cmd,...}] }  (several steps per model call)

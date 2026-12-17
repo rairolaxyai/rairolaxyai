@@ -46,3 +46,7 @@ Seed translations were written by Claude and are not native-speaker verified.
 ## Credits
 
 The phone planner in `backend/services/phoneLines.js` (several steps per model call, one command per line, `#N` element addressing, lenient parser, safety gate between planner and executor) adapts ideas and the command grammar of [Freefall](https://github.com/walidboulanouar/freefall) (MIT, © Freefall contributors). Freefall itself is a macOS/PC mouse-and-keyboard agent and does not run on Android; no Freefall code is shipped, only the design, re-written for Accessibility on the phone. The step-by-step JSON loop (`phoneAgent.js`) follows Open-AutoGLM / Mobilerun (DroidRun).
+
+## Hands-free voice session (`POST /api/phone/command`)
+
+`{ session, text }` -> `act` (native steps, e.g. dial a number), `agent` (a goal for the screen agent, e.g. skip the ad), `intent`, `confirm` or `chat`. Context is kept in memory for 30 minutes per session id (lost on a Render restart). The wake word and the microphone stay on the phone; a PC needs its own small agent that connects to the backend (not part of this change).
