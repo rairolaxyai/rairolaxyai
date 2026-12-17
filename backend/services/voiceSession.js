@@ -91,6 +91,9 @@ async function handle(input, ask) {
   if (!it || it.intent === "chat") {
     // not a known command, but it sounds like something to do on the screen ("is reel ko like karo", "follow kar do", "comment me nice likho") -> screen agent
     if (SCREEN_DO.test(low) && !QUESTION.test(low) && text.split(/\s+/).length <= 18) { s.last = { kind: "agent", goal: text }; return { kind: "agent", goal: text, say: "ठीक है, स्क्रीन देखकर करता हूँ।" }; }
+    // the rules and word meanings did not get it. If the trained gate is sure it is a command, do not just chat: confirm, then use the screen agent
+    const g = require("./gate").classify(text);
+    if (g.command && !QUESTION.test(low) && text.split(/\s+/).length <= 18) return { kind: "confirm", prompt: `क्या आप चाहते हैं कि मैं यह करूँ: "${text}"? स्क्रीन देखकर करूँगा।`, agent: { goal: text }, gate: g.intent };
     return { kind: "chat" };
   }
   if (it.confirm) return { kind: "confirm", prompt: it.prompt || "क्या आपका मतलब यही है?", intent: it };
