@@ -24,8 +24,18 @@ test("dial a number, skip an ad, follow-ups", async () => {
 test("normal commands go through the understanding pipeline; questions stay chat", async () => {
   let o = await V.handle({ session: "t2", text: "instagram kholo" }, none);
   assert.strictEqual(o.kind, "intent"); assert.strictEqual(o.intent.intent, "open_app");
-  o = await V.handle({ session: "t2", text: "wifi on karo" }, none);
+  o = await V.handle({ session: "t2", text: "volume badhao" }, none);
   assert.strictEqual(o.intent.intent, "device");
   o = await V.handle({ session: "t2", text: "bharat ki rajdhani kya hai" }, none);
   assert.strictEqual(o.kind, "chat");
+});
+
+test("bluetooth/wifi/data etc. become quick-settings tile jobs, not just 'open settings'", async () => {
+  for (const [t, tile] of [["bluetooth on karo", /Bluetooth/], ["वाईफाई बंद करो", /Wi-Fi/], ["dark mode on karo", /Dark/], ["internet chalu karo", /Mobile data/]]) {
+    const o = await V.handle({ session: "t3", text: t }, none);
+    assert.strictEqual(o.kind, "act", t); assert.strictEqual(o.steps[0].args.what, "notifications");
+    assert.strictEqual(o.then.kind, "agent"); assert.match(o.then.goal, tile);
+  }
+  const off = await V.handle({ session: "t3", text: "bluetooth band karo" }, none);
+  assert.match(off.then.goal, /make it OFF/);
 });

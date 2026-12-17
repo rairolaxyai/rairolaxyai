@@ -43,15 +43,20 @@
 
   // ---- phone controls: torch, volume, brightness, wifi..., screenshot, back/home ----
   var DV = {
-    torch: "torch|flash\\s*light|flashlight|टॉर्च|टोर्च|फ्लैश\\s*लाइट|फ़्लैशलाइट|फ्लैशलाइट|टार्च|torchh?",
+    torch: "tourch|torc|tarch|torch|flash\\s*light|flashlight|टॉर्च|टोर्च|फ्लैश\\s*लाइट|फ़्लैशलाइट|फ्लैशलाइट|टार्च|torchh?",
     volume: "volume|वॉल्यूम|वाल्यूम|awaz|awaaz|aawaz|आवाज़|आवाज|sound|साउंड|आवाज़ें",
     brightness: "brightness|ब्राइटनेस|roshni|रोशनी|चमक",
     wifi: "wi-?fi|वाई\\s*-?फाई|वाईफाई|वायफाय|वाई-फाई|wifi",
-    bluetooth: "bluetooth|ब्लूटूथ|ब्लू\\s*टूथ|blutooth",
+    bluetooth: "bluetooth|ब्लूटूथ|ब्लू\\s*टूथ|blutooth|bl[a-z]{0,3}\\s*t[ou]{1,2}th|बल्यूटूथ|ब्ल्यूटूथ|ब्लुटूथ|बलूटूथ|ब्लू\\s*टुथ",
     hotspot: "hotspot|हॉटस्पॉट|हॉट\\s*स्पॉट|tethering",
     airplane: "airplane\\s*mode|aeroplane\\s*mode|flight\\s*mode|एयरप्लेन|एरोप्लेन|फ्लाइट\\s*मोड|हवाई\\s*जहाज़?\\s*मोड",
     location: "location|gps|लोकेशन|जीपीएस",
-    mobile_data: "mobile\\s*data|मोबाइल\\s*डेटा|मोबाइल\\s*डाटा|internet|इंटरनेट|net\\s+on|net\\s+off",
+    mobile_data: "mobile\\s*data|मोबाइल\\s*डेटा|मोबाइल\\s*डाटा|internet|इंटरनेट|net|नेट|data|डेटा|डाटा|net\\s+on|net\\s+off",
+    dnd: "dnd|do\\s*not\\s*disturb|डू\\s*नॉट\\s*डिस्टर्ब|डीएनडी|disturb|डिस्टर्ब",
+    battery_saver: "battery\\s*saver|बैटरी\\s*सेवर|power\\s*saving|पावर\\s*सेविंग",
+    rotation: "auto\\s*rotate|rotation|ऑटो\\s*रोटेट|रोटेशन|autorotate",
+    nfc: "nfc|एनएफसी",
+    dark_mode: "dark\\s*mode|डार्क\\s*मोड|night\\s*mode|नाइट\\s*मोड",
     screenshot: "screen\\s*shot|screenshot|स्क्रीन\\s*शॉट|स्क्रीनशॉट|screen\\s*capture",
     notifications: "notifications?|नोटिफिकेशन|नोटिफ़िकेशन|सूचनाएं|सूचनाएँ|quick\\s*settings",
     recents: "recent\\s*apps?|recents|रीसेंट|रिसेंट|हाल\\s*के\\s*ऐप"
@@ -69,9 +74,10 @@
     if (has("screenshot")) return d("screenshot", {});
     if (has("torch")) return d("torch", { state: off ? "off" : "on" });
     if (has("brightness")) return d("brightness", { dir: down ? "down" : "up" });
-    if (has("volume") || mute || unmute) { if (/(?:^|\s)(?:phone|फोन|फ़ोन)\s+(?:silent|साइलेंट)/i.test(t) || mute) return d("volume", { dir: "mute" }); if (unmute) return d("volume", { dir: "unmute" }); if (/(?:^|\s)(?:full|max|maximum|फुल|मैक्स)(?=\s|$)/i.test(t)) return d("volume", { dir: "max" }); if (up || down) return d("volume", { dir: down ? "down" : "up" }); }
-    var set = ["airplane", "hotspot", "wifi", "bluetooth", "mobile_data", "location"];
-    for (var i = 0; i < set.length; i++) if (has(set[i])) { if (set[i] === "mobile_data" && !(on || off || /(?:^|\s)(?:data|डेटा)/.test(t))) continue; return d(set[i], { state: off ? "off" : on ? "on" : "toggle" }); }
+    if (has("volume") || mute || unmute) { if (/(?:^|\s)(?:phone|फोन|फ़ोन)\s+(?:silent|साइलेंट)/i.test(t) || mute) return d("volume", { dir: "mute" }); if (unmute) return d("volume", { dir: "unmute" }); if (/(?:^|\s)(?:full|max|maximum|फुल|मैक्स)(?=\s|$)/i.test(t)) return d("volume", { dir: "max" }); if (up || down) return d("volume", { dir: down ? "down" : "up" }); if (off) return d("volume", { dir: "mute" }); }
+    var set = ["airplane", "hotspot", "wifi", "bluetooth", "dnd", "battery_saver", "rotation", "nfc", "dark_mode", "mobile_data", "location"];
+    for (var i = 0; i < set.length; i++) if (has(set[i])) { if (set[i] === "mobile_data" && !(on || off)) continue; return d(set[i], { state: off ? "off" : on ? "on" : "toggle" }); }
+    if ((on || off) && /(?:^|\s)(?:light|लाइट|batti|बत्ती)(?=\s|$)/.test(t)) return d("torch", { state: off ? "off" : "on" });
     if (has("notifications") && /(?:dikhao|dikha|kholo|khol|दिखाओ|दिखा|खोलो|खोल|show|open|pull)/i.test(t)) return d("notifications", {});
     if (has("recents")) return d("recents", {});
     if (/^ (?:back|वापस|पीछे|peeche|wapas|piche) (?:jao|jaao|chalo|karo|जाओ|चलो|करो|ja|जा)? ?$/i.test(t) || /^ (?:go )?back ?$/.test(t)) return d("back", {});
@@ -195,6 +201,8 @@
 
     // 2b. phone controls (torch, volume, wifi, screenshot, back/home ...)
     var dvr = readDevice(s); if (dvr) return dvr;
+    var bi = /^(gallery|camera|photos|contacts|messages|settings|calculator|clock|calendar|files|maps|notes|गैलरी|कैमरा|कॉन्टैक्ट्स|सेटिंग्स|कैलकुलेटर|घड़ी)\s+(?:dikhao|dikha\s*do|dikhana|दिखाओ|दिखा\s*दो|दिखाना)$/i.exec(s.trim());
+    if (bi) return { intent: "open_app", slots: { app: bi[1].toLowerCase() }, canonical: bi[1] + " kholo" };
 
     // 3. schedule: a clock/relative time + something to do
     var tm = findTime(s);

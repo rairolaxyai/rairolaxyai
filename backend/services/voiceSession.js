@@ -36,6 +36,20 @@ const MEDIA = [[/^(?:pause|रोको|ruko|रुको|video\s*(?:roko|pause)
   [/^(?:next|agla|अगला)\s*(?:video|gaana|गाना)?$/i, "play the next video or song"], [/^(?:full\s*screen|फुल\s*स्क्रीन)/i, "make the video full screen"],
   [/^(?:like|लाइक)\s*(?:karo|कर)?$/i, "tap the like button"], [/^(?:subscribe|सब्सक्राइब)/i, "tap Subscribe"]];
 
+// Settings that Android will not let an app flip directly: open the quick-settings panel and let the screen agent tap the tile.
+// (Tile descriptions carry the state, e.g. "Bluetooth, Off", so the agent can see whether a tap is needed.)
+const TILES = {
+  bluetooth: "Bluetooth", wifi: "Wi-Fi / Internet", mobile_data: "Mobile data / Internet", hotspot: "Hotspot / Mobile Hotspot / Tethering", airplane: "Airplane mode / Flight mode",
+  location: "Location", dnd: "Do Not Disturb / Priority only", battery_saver: "Battery saver / Power saving", rotation: "Auto-rotate / Portrait", nfc: "NFC", dark_mode: "Dark mode / Dark theme",
+};
+function toggleGoal(what, state) {
+  const tile = TILES[what], want = state === "off" ? "OFF" : state === "on" ? "ON" : "the opposite of its current state";
+  return `The notification shade / quick settings is open. If the tiles are not visible, swipe down once more (at most twice). Find the tile for: ${tile}. Its description usually shows the state (for example "Bluetooth, Off"). ` +
+    `Goal: make it ${want}. If it already is ${want}, do nothing and finish saying it was already so. Otherwise tap that tile ONCE (the icon, not the small arrow). ` +
+    `If a Settings page opens instead, find the main switch for ${tile} and tap it once if it is not in the wanted state. Do not touch any other tile. After the tap, look again and finish only when the state shows ${want}.`;
+}
+const DEV_SAY = { bluetooth: "ब्लूटूथ", wifi: "वाई-फ़ाई", mobile_data: "मोबाइल डेटा", hotspot: "हॉटस्पॉट", airplane: "एयरप्लेन मोड", location: "लोकेशन", dnd: "डू नॉट डिस्टर्ब", battery_saver: "बैटरी सेवर", rotation: "ऑटो-रोटेट", nfc: "NFC", dark_mode: "डार्क मोड" };
+
 async function handle(input, ask) {
   const text = String((input && input.text) || "").trim().slice(0, 300);
   if (!text) return { error: "text is required" };
@@ -64,6 +78,10 @@ async function handle(input, ask) {
   const it = u && u.intent;
   if (!it || it.intent === "chat") return { kind: "chat" };
   if (it.confirm) return { kind: "confirm", prompt: it.prompt || "क्या आपका मतलब यही है?", intent: it };
+  if (it.intent === "device" && TILES[it.what]) {
+    const n = DEV_SAY[it.what] || it.what, r = { kind: "act", steps: [{ action: "device", args: { what: "notifications" } }], then: { kind: "agent", goal: toggleGoal(it.what, it.state) }, say: `${n} ${it.state === "off" ? "बंद" : "चालू"} कर रहा हूँ।` };
+    s.last = { kind: "device", result: r }; return r;
+  }
   s.last = { kind: it.intent, result: { kind: "intent", intent: it } }; if (it.app) s.app = it.app;
   return { kind: "intent", intent: it, via: u.source };
 }
